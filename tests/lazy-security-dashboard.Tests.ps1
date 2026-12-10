@@ -174,11 +174,19 @@ $ErrorActionPreference = 'Stop'
     $document = [xml]$xaml.Value
     if ($document.DocumentElement.Title -ne 'LazySecurityAdminTool' -or $document.DocumentElement.Background -ne '#f3f5f9') { throw 'WPF window name or light theme is incorrect.' }
     if ($xaml.Value -notmatch 'CornerRadius="8"' -or $xaml.Value -notmatch 'Property="CornerRadius" Value="10"') { throw 'WPF controls must use rounded corners.' }
+    $tabs = @($document.SelectNodes("//*[local-name()='TabItem']") | ForEach-Object Header)
+    foreach ($header in @('Active Directory', 'Devices', 'Single device')) { if ($tabs -notcontains $header) { throw "Main tab '$header' is missing." } }
+    $named = @($document.SelectNodes('//*') | ForEach-Object { $_.GetAttribute('Name', 'http://schemas.microsoft.com/winfx/2006/xaml') } | Where-Object { $_ })
+    $uiNames = $ast.Find({ param($node)
+        $node -is [System.Management.Automation.Language.ForEachStatementAst] -and $node.Condition.Extent.Text -match "'MainTabs'"
+    }, $true).Condition.FindAll({ param($node) $node -is [System.Management.Automation.Language.StringConstantExpressionAst] }, $true) | ForEach-Object Value
+    $missing = @($uiNames | Where-Object { $named -notcontains $_ })
+    if ($uiNames.Count -lt 30 -or $missing.Count) { throw "UI elements missing from XAML: $($missing -join ', ')" }
     if ($env:OS -eq 'Windows_NT') {
         Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
         $reader = New-Object System.Xml.XmlNodeReader $document
         try { $testWindow = [Windows.Markup.XamlReader]::Load($reader) } finally { $reader.Close() }
-        if (-not $testWindow.FindName('Directory') -or -not $testWindow.FindName('Tiles') -or -not $testWindow.FindName('DeviceGrid')) { throw 'WPF browser, tiles or device grid are missing.' }
+        foreach ($name in $uiNames) { if (-not $testWindow.FindName($name)) { throw "WPF element '$name' is missing." } }
         $testWindow.Close()
     }
     'LazySecurityAdminTool dashboard tests passed.'
