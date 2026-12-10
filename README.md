@@ -10,9 +10,41 @@ Collection of scripts for Active Directory and Windows administration.
 |---|---|---|
 | [`Get-EnvironmentHealth.ps1`](Get-EnvironmentHealth.ps1) | [Collect an environment health report](#get-environmenthealthps1) | Orchestrates focused, read-only AD, server and Configuration Manager checks. |
 | [`New-EnvironmentHealthDashboard.ps1`](New-EnvironmentHealthDashboard.ps1) | [Render the health report as an HTML dashboard](#new-environmenthealthdashboardps1) | Turns `Get-EnvironmentHealth.ps1` results into an offline, dark-themed dashboard. |
+| [`LazySecurityAdminTool.ps1`](LazySecurityAdminTool.ps1) | [Browse AD in a native WPF dashboard](#lazysecurityadmintoolps1) | Select an AD subtree, inventory all devices and summarize health checks in tiles without XML configuration. |
 | [`Set-EnvironmentHealthLogo.ps1`](Set-EnvironmentHealthLogo.ps1) | [XML configuration and logo](#xml-configuration-and-logo) | Encrypt a PNG into the optional XML configuration. |
 
 ## Scripts
+
+### LazySecurityAdminTool.ps1
+
+Native, dark-themed WPF alternative to the HTML dashboard. Run from a domain-connected Windows computer with **Windows PowerShell 5.1**, STA and the ActiveDirectory RSAT module:
+
+```powershell
+powershell.exe -NoProfile -STA -File .\LazySecurityAdminTool.ps1
+```
+
+Keep the script beside `Get-EnvironmentHealth.ps1` and the `checks` directory. Click **Browse AD**, expand the current domain and select the domain, an OU or a container (including `Computers`). **Load devices in selected scope** lists every descendant AD computer object, including workstations and disabled accounts. **Run health checks for loaded devices** refreshes this inventory and passes every unique, nonempty `DNSHostName` to the existing device checks. Accounts without a DNS name remain in the inventory and make its tile `Partial`; they cannot be remotely checked. An empty scope does not start collection.
+
+Tiles use the same per-check aggregation, worst-status priority (`Error`, `Warning`, `Partial`, `NotConfigured`, `OK`), colors and categories as HTML. Click a tile for its results across all targets, select a row for complete data, or use the category tabs, sortable headers and text search. **Overview** lists attention items; **Devices** lists the inventory. **Clear filters** also clears a tile selection. Collection and directory browsing run outside the UI thread; closing is blocked during an operation.
+
+The browser uses the **current domain and current user's credentials**. The selected subtree scopes device inventory and device checks, **not domain-wide checks** (directory health, accounts, gMSA and security posture), which retain the collector's existing domain-wide behavior. Disabled and non-Windows accounts are not silently excluded: unreachable or unsupported targets can produce errors. The same remote-access permissions and [firewall requirements](#firewall-requirements-sources-and-destinations) as the collector apply. No AD or device settings are changed; the collector still writes its normal local logs.
+
+No XML file is read. Optional collector parameters can be supplied as a PowerShell hashtable when launching from an STA PowerShell session:
+
+```powershell
+.\LazySecurityAdminTool.ps1 -HealthOptions @{
+    SccmProvider = 'sccm01.corp.example.com'
+    SiteCode = 'ABC'
+    LogServers = @('dc01.corp.example.com')
+    CertificateAuthorities = @('ca01.corp.example.com')
+    LogPath = 'C:\Reports\Logs'
+    ThrottleLimit = 8
+}
+```
+
+`ConfigPath`, `Servers` and `DomainControllers` overrides are rejected to preserve the browser's scope and normal domain-controller discovery. Use the **Extended device security checks** checkbox for the optional firewall/Defender/SMB/RDP/LAPS checks. Other optional checks without supplied settings retain `NotConfigured`; that does not mean healthy. Discovery/initialization failures are displayed explicitly, and failed checks remain visible as results.
+
+Focused tests: `powershell.exe -NoProfile -STA -File .\tests\lazy-security-dashboard.Tests.ps1`. These mock AD and collection, check inventory scope and tile behavior, and load the XAML on Windows. A domain-connected Windows machine is still required to exercise live WPF interaction and AD/remoting end to end.
 
 ### Get-EnvironmentHealth.ps1
 

@@ -10,7 +10,37 @@ En samling skript för administration av Active Directory och Windows. Den här 
 |---|---|
 | [`Get-EnvironmentHealth.ps1`](Get-EnvironmentHealth.ps1) | Samlar in en skrivskyddad hälsorapport för AD, servrar och Configuration Manager. |
 | [`New-EnvironmentHealthDashboard.ps1`](New-EnvironmentHealthDashboard.ps1) | Visar rapporten som en fristående HTML-instrumentpanel. |
+| [`LazySecurityAdminTool.ps1`](LazySecurityAdminTool.ps1) | WPF-instrumentpanel med AD-bläddring, enhetsinventering och tiles utan XML-konfiguration. |
 | [`Set-EnvironmentHealthLogo.ps1`](Set-EnvironmentHealthLogo.ps1) | Krypterar en PNG-logotyp och lagrar den i XML-konfigurationen. |
+
+## LazySecurityAdminTool (WPF)
+
+Starta på en domänansluten Windows-dator med **Windows PowerShell 5.1**, STA och RSAT-modulen ActiveDirectory:
+
+```powershell
+powershell.exe -NoProfile -STA -File .\LazySecurityAdminTool.ps1
+```
+
+Behåll skriptet tillsammans med `Get-EnvironmentHealth.ps1` och katalogen `checks`. Klicka på **Browse AD**, expandera aktuell domän och välj domänen, en OU eller en container (även `Computers`). **Load devices in selected scope** listar alla datorobjekt i hela det valda underträdet, inklusive klienter och inaktiverade konton. **Run health checks for loaded devices** uppdaterar inventeringen och kör de befintliga enhetskontrollerna mot alla unika DNS-namn. Objekt utan `DNSHostName` finns kvar i inventeringen och ger `Partial`, men kan inte fjärrkontrolleras. Ett tomt urval startar ingen insamling.
+
+Tiles sammanfattar samma kontroller som HTML-sidan och visar den allvarligaste statusen över alla mål: `Error`, `Warning`, `Partial`, `NotConfigured`, `OK`. Klicka på en tile för målresultat och på en rad för fullständiga data. Kategoriflikar, sorterbara kolumner och sökning finns; **Overview** visar avvikelser och **Devices** hela inventeringen. **Clear filters** återställer även tile-filtret. Insamling och AD-bläddring sker utanför UI-tråden. Vänta tills körningen är klar innan fönstret stängs.
+
+Verktyget använder aktuell användare och **aktuell domän**. Valet i AD-trädet avgränsar enhetsinventering och enhetskontroller, **inte domänövergripande kontroller** av exempelvis konton, gMSA och AD-hälsa. Klienter, inaktiverade konton och andra operativsystem filtreras inte bort; mål utan nödvändig åtkomst eller stöd kan ge felresultat. Samma behörigheter och brandväggskrav som för hälsorapporten gäller. Verktyget ändrar inga AD- eller enhetsinställningar; insamlarens vanliga lokala loggar skrivs fortfarande.
+
+Ingen XML-fil läses. Valfria inställningar anges direkt från en STA PowerShell-session, exempelvis:
+
+```powershell
+.\LazySecurityAdminTool.ps1 -HealthOptions @{
+    SccmProvider = 'sccm01.corp.example.com'
+    SiteCode = 'ABC'
+    LogServers = @('dc01.corp.example.com')
+    ThrottleLimit = 8
+}
+```
+
+`ConfigPath`, `Servers` och `DomainControllers` får inte anges via `HealthOptions`. Markera **Extended device security checks** för valfria brandväggs-, Defender-, SMB-, RDP- och LAPS-kontroller. Övriga valfria kontroller utan angivna inställningar behåller `NotConfigured`; det betyder inte godkänt.
+
+Kör fokuserade tester med `powershell.exe -NoProfile -STA -File .\tests\lazy-security-dashboard.Tests.ps1`. Testerna simulerar AD och insamling samt läser in WPF-fönstrets XAML på Windows. Live-körning av gränssnitt, AD och fjärrkontroller kräver en domänansluten Windows-miljö.
 
 ## Hälsorapport
 
