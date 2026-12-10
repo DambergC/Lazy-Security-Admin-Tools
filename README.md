@@ -17,15 +17,15 @@ Collection of scripts for Active Directory and Windows administration.
 
 ### LazySecurityAdminTool.ps1
 
-Native, dark-themed WPF alternative to the HTML dashboard. Run from a domain-connected Windows computer with **Windows PowerShell 5.1**, STA and the ActiveDirectory RSAT module:
+Native WPF alternative to the HTML dashboard with a light theme and rounded controls. Run from a domain-connected Windows computer with **Windows PowerShell 5.1**, STA and the ActiveDirectory RSAT module:
 
 ```powershell
 powershell.exe -NoProfile -STA -File .\LazySecurityAdminTool.ps1
 ```
 
-Keep the script beside `Get-EnvironmentHealth.ps1` and the `checks` directory. Click **Browse AD**, expand the current domain and select the domain, an OU or a container (including `Computers`). **Load devices in selected scope** lists every descendant AD computer object, including workstations and disabled accounts. **Run health checks for loaded devices** refreshes this inventory and passes every unique, nonempty `DNSHostName` to the existing device checks. Accounts without a DNS name remain in the inventory and make its tile `Partial`; they cannot be remotely checked. An empty scope does not start collection.
+Keep the script beside `Get-EnvironmentHealth.ps1` and the `checks` directory. Click **Browse AD**, expand the current domain and select the domain, an OU or a container (including `Computers`). **Load devices in selected scope** lists every descendant AD computer object, including workstations and disabled accounts. **Run health checks for loaded devices** refreshes this inventory and first probes every unique, nonempty `DNSHostName` on WinRM TCP 5985 (default timeout 1500 ms; change with `-OnlineTimeoutMs`). Only devices that answer are passed to the device checks; offline or unresolvable devices are skipped and listed in the `Device online check` tile (`Warning` when any were skipped). A closed port or blocked firewall is treated as offline. Accounts without a DNS name remain in the inventory and make its tile `Partial`; they cannot be remotely checked. An empty scope does not start collection.
 
-Tiles use the same per-check aggregation, worst-status priority (`Error`, `Warning`, `Partial`, `NotConfigured`, `OK`), colors and categories as HTML. Click a tile for its results across all targets, select a row for complete data, or use the category tabs, sortable headers and text search. **Overview** lists attention items; **Devices** lists the inventory. **Clear filters** also clears a tile selection. Collection and directory browsing run outside the UI thread; closing is blocked during an operation.
+Tiles use the same per-check aggregation, worst-status priority (`Error`, `Warning`, `Partial`, `NotConfigured`, `OK`), colors and categories as HTML. Click a tile for its results across all targets, select a row for complete data, or use the category tabs, sortable headers and text search. **Overview** lists attention items. **Devices** lists every device with online state, last boot time, fixed-disk free space, latest dated installed update and update count; skipped devices show no health data. **Clear filters** also clears a tile selection. Collection and directory browsing run outside the UI thread; closing is blocked during an operation.
 
 The browser uses the **current domain and current user's credentials**. The selected subtree scopes device inventory and device checks, **not domain-wide checks** (directory health, accounts, gMSA and security posture), which retain the collector's existing domain-wide behavior. Disabled and non-Windows accounts are not silently excluded: unreachable or unsupported targets can produce errors. The same remote-access permissions and [firewall requirements](#firewall-requirements-sources-and-destinations) as the collector apply. No AD or device settings are changed; the collector still writes its normal local logs.
 
@@ -64,6 +64,7 @@ The entry point loads its checks from the adjacent `checks` directory. Keep that
 | `checks/Get-PrivilegedExposureHealth.ps1` | Stale/service-enabled privileged accounts, additional groups and local Administrators inventory |
 | `checks/Get-ServerInventoryHealth.ps1` | Recently created server accounts |
 | `checks/Get-ServerRebootHealth.ps1` | Server last-boot time |
+| `checks/Get-InstalledUpdateHealth.ps1` | Installed updates (`Win32_QuickFixEngineering`) and age of the latest dated update |
 | `checks/Get-ServerOperationsHealth.ps1` | Pending Windows updates, critical services, event-log capacity and event collectors |
 | `checks/Get-ServerSecurityHealth.ps1` | Optional firewall, Microsoft Defender, SMBv1, RDP/NLA and LAPS policy checks |
 | `checks/Get-SecurityPostureHealth.ps1` | Quick security-hygiene checks: krbtgt age, built-in Administrator, stale accounts, weak account flags, Kerberoasting/AS-REP exposure, unconstrained delegation, password policy, AD Recycle Bin |
@@ -297,6 +298,7 @@ Create the report directory first and restrict access to the resulting file: mem
 | `ReplicationMaxAgeHours` | 24 | Maximum age for successful AD replication partner metadata. |
 | `TimeOffsetMinutes` | 5 | Maximum absolute DC clock offset from the report collector. |
 | `DiskFreePercent` | 20 | Warn when a fixed logical disk has strictly less than this percentage free. |
+| `InstalledUpdateMaxAgeDays` | 45 | Warn when a server's latest dated installed update is older than this many days. Updates without a readable date are `Partial`; `Win32_QuickFixEngineering` does not list every component or app update. |
 | `CriticalServices` | EventLog, LanmanServer, W32Time, Winmgmt, WinRM | Automatic services expected to be running on each `Servers` target. |
 | `EventLogMaxPercent` | 90 | Warn when Application, System or Security log files reach this percentage of configured maximum. |
 | `CapacityHistoryPath` | None | Optional local JSON history file for disk trend comparisons; protect it like other report data. |

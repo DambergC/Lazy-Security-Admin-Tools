@@ -23,13 +23,26 @@ $ErrorActionPreference = 'Stop'
         }
         [pscustomobject]@{ Name = 'Child'; DistinguishedName = "OU=Child,$base" }
     }
+    function Test-MockOnline {
+        param([string[]] $ComputerName, [int] $TimeoutMs)
+        $script:probed = $ComputerName
+        foreach ($name in $ComputerName) {
+            [pscustomobject]@{ ComputerName = $name; Online = $name -ne 'client.example.com'; Port = 5985; Detail = 'mock' }
+        }
+    }
+    function Test-AllOnline {
+        param([string[]] $ComputerName, [int] $TimeoutMs)
+        foreach ($name in $ComputerName) { [pscustomobject]@{ ComputerName = $name; Online = $true; Port = 5985; Detail = 'mock' } }
+    }
     function Invoke-TestCollector {
         param([string[]] $Servers, [string] $SccmProvider, [string] $SiteCode)
-        if ($Servers.Count -ne 2 -or $Servers -notcontains 'client.example.com' -or $Servers -notcontains 'server.example.com') {
-            throw 'All DNS devices, including disabled workstations, must be targeted once.'
+        if ($Servers.Count -ne 1 -or $Servers[0] -ne 'server.example.com') {
+            throw 'Only online DNS devices must be targeted, once each.'
         }
         if ($SccmProvider -ne 'sccm01' -or $SiteCode -ne 'ABC') { throw 'Optional health settings were lost.' }
-        [pscustomobject]@{ Check = 'Disk space'; Target = $Servers[0]; Status = 'OK'; Detail = 'Test'; Data = @() }
+        [pscustomobject]@{ Check = 'Disk space'; Target = $Servers[0]; Status = 'Warning'; Detail = 'Test'; Data = @([pscustomobject]@{ DeviceID = 'C:'; FreeGB = 5.5; FreePercent = 12.4 }) }
+        [pscustomobject]@{ Check = 'Last reboot'; Target = $Servers[0]; Status = 'OK'; Detail = 'Test'; Data = @([pscustomobject]@{ LastBootUpTime = '2026-12-01 05:00' }) }
+        [pscustomobject]@{ Check = 'Installed updates'; Target = $Servers[0]; Status = 'OK'; Detail = 'Test'; Data = @([pscustomobject]@{ HotFixID = 'KB2'; InstalledOn = '2026-12-02 00:00' }, [pscustomobject]@{ HotFixID = 'KB1'; InstalledOn = $null }) }
     }
     $devices = @(Get-LazySecurityDevices $base)
     if ($devices.Count -ne 4 -or $devices[2].LastLogonDate) { throw 'Device inventory lost objects or null dates.' }
@@ -38,15 +51,28 @@ $ErrorActionPreference = 'Stop'
     if ($containers.Count -ne 1 -or $containers[0].Name -ne 'Child') { throw 'Container browsing failed.' }
 
     $options = @{ SccmProvider = 'sccm01'; SiteCode = 'ABC' }
-    $report = Invoke-LazySecurityReport -SearchBase $base -ReportPath 'Invoke-TestCollector' -HealthOptions $options
+    $report = Invoke-LazySecurityReport -SearchBase $base -ReportPath 'Invoke-TestCollector' -HealthOptions $options -ReachabilityCommand 'Test-MockOnline'
     if ($options.ContainsKey('Servers')) { throw 'Caller settings must not be mutated.' }
-    if ($report.Devices.Count -ne 4 -or $report.Results.Count -ne 2) { throw 'Inventory and collector results must be combined.' }
+    if ($script:probed.Count -ne 2) { throw 'Every unique DNS device must be probed before health checks.' }
+    if ($report.Devices.Count -ne 4 -or $report.Results.Count -ne 5) { throw 'Inventory, online check and collector results must be combined.' }
+    $onlineCheck = $report.Results[1]
+    if ($onlineCheck.Check -ne 'Device online check' -or $onlineCheck.Status -ne 'Warning' -or $onlineCheck.Detail -notmatch '^1 of 2 .*1 offline') {
+        throw 'Offline devices must be reported as skipped.'
+    }
+    $server = $report.Devices | Where-Object Name -eq 'server'
+    $client = $report.Devices | Where-Object Name -eq 'client'
+    $duplicate = $report.Devices | Where-Object Name -eq 'duplicate'
+    if ($server.Online -ne 'Online' -or $server.LastBoot -ne '2026-12-01 05:00' -or $server.DiskSpace -ne 'C: 12% free (5.5 GB)' -or
+        $server.LatestUpdate -ne 'KB2 (2026-12-02 00:00)' -or $server.InstalledUpdates -ne 2) { throw 'Device boot, disk and update summary is incorrect.' }
+    if ($duplicate.LastBoot -ne '2026-12-01 05:00') { throw 'Device summaries must match DNS names case-insensitively.' }
+    if ($client.Online -ne 'Offline - skipped' -or $client.LastBoot -or $client.DiskSpace) { throw 'Offline devices must not show health data.' }
+    if (($report.Devices | Where-Object Name -eq 'missing').Online -ne 'No DNS name') { throw 'Devices without DNS names must be labelled.' }
     if ($report.Results[0].Status -ne 'Partial' -or $report.Results[0].Data.Count -ne 4 -or $report.Results[0].Detail -notmatch '1 devices without DNSHostName') {
         throw 'Missing DNS names must be visible as an incomplete inventory, not silently dropped.'
     }
     foreach ($key in @('ConfigPath','Servers','DomainControllers')) {
         $failed = $false
-        try { Invoke-LazySecurityReport $base 'Invoke-TestCollector' @{ $key = 'override' } | Out-Null } catch {
+        try { Invoke-LazySecurityReport $base 'Invoke-TestCollector' @{ $key = 'override' } 'Test-MockOnline' | Out-Null } catch {
             if ($_.Exception.Message -notmatch 'cannot override') { throw }
             $failed = $true
         }
@@ -57,11 +83,12 @@ $ErrorActionPreference = 'Stop'
         param([string[]] $Servers)
         if ($Servers.Count) { throw 'Objects without DNS names must not become remote targets.' }
     }
-    $noDns = Invoke-LazySecurityReport $base 'Invoke-NoDnsCollector'
-    if ($noDns.Devices.Count -ne 1 -or $noDns.Results[0].Status -ne 'Partial') { throw 'Inventory must survive when no devices have DNS names.' }
+    $noDns = Invoke-LazySecurityReport $base 'Invoke-NoDnsCollector' -ReachabilityCommand 'Test-MissingProbe'
+    if ($noDns.Devices.Count -ne 1 -or $noDns.Results[0].Status -ne 'Partial' -or $noDns.Results[1].Status -ne 'NotConfigured') { throw 'Inventory must survive when no devices have DNS names.' }
     function Invoke-FailedCollector { throw 'Collector initialization failed' }
     $failed = $false
-    try { Invoke-LazySecurityReport $base 'Invoke-FailedCollector' | Out-Null } catch {
+    $script:computers = @([pscustomobject]@{ Name = 'one'; DNSHostName = 'one.example.com'; Enabled = $true; DistinguishedName = "CN=one,$base" })
+    try { Invoke-LazySecurityReport $base 'Invoke-FailedCollector' -ReachabilityCommand 'Test-AllOnline' | Out-Null } catch {
         if ($_.Exception.Message -ne 'Collector initialization failed') { throw }
         $failed = $true
     }
@@ -92,7 +119,7 @@ $ErrorActionPreference = 'Stop'
     if ($tiles.Count -ne 2 -or $tiles[0].Check -ne 'Disk space' -or $tiles[0].Status -ne 'Error' -or $tiles[0].Summary -notmatch '^5 target result') {
         throw 'Tiles must aggregate by check, count all targets and use the worst status.'
     }
-    if ($tiles[1].Status -ne 'Partial' -or $tiles[1].Color -ne '#e7b549') { throw 'Partial must be a warning tile.' }
+    if ($tiles[1].Status -ne 'Partial' -or $tiles[1].Color -ne '#b7791f') { throw 'Partial must be a warning tile.' }
     foreach ($pair in @(@('Warning','Partial'), @('Partial','NotConfigured'), @('NotConfigured','OK'))) {
         $tile = @(Get-LazySecurityTiles @(
             [pscustomobject]@{ Check = 'Test'; Status = $pair[1] }
@@ -103,7 +130,19 @@ $ErrorActionPreference = 'Stop'
     if (@(Get-LazySecurityTiles @()).Count) { throw 'Empty results must not create success tiles.' }
     if ((Get-LazySecurityGroup 'SCCM backup') -ne 'Backups' -or
         (Get-LazySecurityGroup 'Privileged stale accounts') -ne 'Privileged access' -or
-        (Get-LazySecurityGroup 'AD device inventory') -ne 'Servers') { throw 'HTML category precedence was not preserved.' }
+        (Get-LazySecurityGroup 'AD device inventory') -ne 'Servers' -or
+        (Get-LazySecurityGroup 'Device online check') -ne 'Servers' -or
+        (Get-LazySecurityGroup 'Installed updates') -ne 'Server operations') { throw 'HTML category precedence was not preserved.' }
+
+    $listener = New-Object System.Net.Sockets.TcpListener ([Net.IPAddress]::Loopback, 0)
+    $listener.Start()
+    try {
+        $openPort = $listener.LocalEndpoint.Port
+        $probe = @(Test-LazySecurityDeviceOnline -ComputerName '127.0.0.1' -Port $openPort -TimeoutMs 2000)
+        if ($probe.Count -ne 1 -or -not $probe[0].Online) { throw 'A listening device must be reported online.' }
+    } finally { $listener.Stop() }
+    $closed = @(Test-LazySecurityDeviceOnline -ComputerName '127.0.0.1', 'invalid.invalid' -Port $openPort -TimeoutMs 2000 -BatchSize 1)
+    if ($closed.Count -ne 2 -or @($closed | Where-Object Online).Count) { throw 'Closed ports and unresolved names must be offline.' }
 
     $scriptPath = Join-Path $PSScriptRoot '../LazySecurityAdminTool.ps1'
     $tokens = $null
@@ -133,12 +172,13 @@ $ErrorActionPreference = 'Stop'
         $node -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $node.Value.StartsWith('<Window ')
     }, $true)
     $document = [xml]$xaml.Value
-    if ($document.DocumentElement.Title -ne 'LazySecurityAdminTool') { throw 'WPF window name is incorrect.' }
+    if ($document.DocumentElement.Title -ne 'LazySecurityAdminTool' -or $document.DocumentElement.Background -ne '#f3f5f9') { throw 'WPF window name or light theme is incorrect.' }
+    if ($xaml.Value -notmatch 'CornerRadius="8"' -or $xaml.Value -notmatch 'Property="CornerRadius" Value="10"') { throw 'WPF controls must use rounded corners.' }
     if ($env:OS -eq 'Windows_NT') {
         Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
         $reader = New-Object System.Xml.XmlNodeReader $document
         try { $testWindow = [Windows.Markup.XamlReader]::Load($reader) } finally { $reader.Close() }
-        if (-not $testWindow.FindName('Directory') -or -not $testWindow.FindName('Tiles')) { throw 'WPF browser or tiles are missing.' }
+        if (-not $testWindow.FindName('Directory') -or -not $testWindow.FindName('Tiles') -or -not $testWindow.FindName('DeviceGrid')) { throw 'WPF browser, tiles or device grid are missing.' }
         $testWindow.Close()
     }
     'LazySecurityAdminTool dashboard tests passed.'
