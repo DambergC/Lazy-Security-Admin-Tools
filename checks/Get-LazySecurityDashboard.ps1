@@ -1,3 +1,79 @@
+function New-LazySecuritySettings {
+    @{
+        Version = 1
+        ServerOU = ''
+        ClientOU = ''
+        TileBackground = '#ede9fe'
+        OnlineTimeoutMs = 1500
+        HealthOptions = @{}
+    }
+}
+
+function Test-LazySecuritySettings {
+    param([Parameter(Mandatory)][hashtable] $Settings)
+
+    foreach ($key in @('Version','ServerOU','ClientOU','TileBackground','OnlineTimeoutMs','HealthOptions')) {
+        if (-not $Settings.ContainsKey($key)) { throw "Settings are missing '$key'." }
+    }
+    if ($Settings.Version -ne 1) { throw 'Unsupported settings version.' }
+    foreach ($key in @('ServerOU','ClientOU')) {
+        if ($Settings[$key] -isnot [string] -or ($Settings[$key] -and $Settings[$key] -notmatch '\AOU=.+,.+\z')) {
+            throw "$key must be an OU distinguished name or empty."
+        }
+    }
+    if ($Settings.TileBackground -isnot [string] -or $Settings.TileBackground -notmatch '\A#[0-9a-fA-F]{6}\z') { throw 'Tile background must be a #RRGGBB color.' }
+    $timeout = 0
+    if (-not [int]::TryParse([string]$Settings.OnlineTimeoutMs, [ref]$timeout) -or $timeout -lt 100 -or $timeout -gt 60000) {
+        throw 'Online timeout must be between 100 and 60000 ms.'
+    }
+    if ($Settings.HealthOptions -isnot [hashtable]) { throw 'HealthOptions must be a hashtable.' }
+    foreach ($key in @('ConfigPath','Servers','DomainControllers')) {
+        if ($Settings.HealthOptions.ContainsKey($key)) { throw "HealthOptions cannot override $key." }
+    }
+}
+
+function Read-LazySecuritySettings {
+    param([Parameter(Mandatory)][string] $Path)
+
+    if (-not (Test-Path -LiteralPath $Path)) { return (New-LazySecuritySettings) }
+    $settings = Import-Clixml -LiteralPath $Path -ErrorAction Stop
+    if ($settings -isnot [hashtable]) { throw 'Invalid LazySecurityAdminTool settings file.' }
+    Test-LazySecuritySettings $settings
+    $settings
+}
+
+function Save-LazySecuritySettings {
+    param([Parameter(Mandatory)][string] $Path, [Parameter(Mandatory)][hashtable] $Settings)
+
+    Test-LazySecuritySettings $Settings
+    $fullPath = [IO.Path]::GetFullPath($Path)
+    $temporary = $fullPath + '.' + [guid]::NewGuid().ToString('N') + '.tmp'
+    try {
+        $Settings | Export-Clixml -LiteralPath $temporary -Depth 20 -Encoding UTF8 -ErrorAction Stop
+        if ([IO.File]::Exists($fullPath)) { [IO.File]::Replace($temporary, $fullPath, [NullString]::Value) }
+        else { [IO.File]::Move($temporary, $fullPath) }
+    } finally {
+        if ([IO.File]::Exists($temporary)) { [IO.File]::Delete($temporary) }
+    }
+}
+
+function Get-LazyPreferredDeviceLists {
+    param([string] $ServerOU, [string] $ClientOU)
+
+    foreach ($role in @('Server','Client')) {
+        $scope = if ($role -eq 'Server') { $ServerOU } else { $ClientOU }
+        $devices = @()
+        $failure = $null
+        if ($scope) {
+            try {
+                $ou = Get-ADOrganizationalUnit -Identity $scope -ErrorAction Stop
+                $devices = @(Get-LazySecurityDevices -SearchBase $ou.DistinguishedName)
+            } catch { $failure = $_.Exception.Message }
+        }
+        [pscustomobject]@{ Role = $role; Scope = $scope; Devices = $devices; Error = $failure }
+    }
+}
+
 function Get-LazySecurityContainers {
     param([Parameter(Mandatory)][string] $SearchBase)
 

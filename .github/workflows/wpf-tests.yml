@@ -1,0 +1,32 @@
+name: WPF dashboard tests
+
+on:
+  push:
+    paths:
+      - 'LazySecurityAdminTool.ps1'
+      - 'checks/**'
+      - 'tests/lazy-security-*.Tests.ps1'
+      - '.github/workflows/wpf-tests.yml'
+  pull_request:
+    paths:
+      - 'LazySecurityAdminTool.ps1'
+      - 'checks/**'
+      - 'tests/lazy-security-*.Tests.ps1'
+      - '.github/workflows/wpf-tests.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  wpf:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test inventory, DC tiles, device status, logs and settings
+        shell: powershell -NoProfile -STA -File {0}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($file in Get-ChildItem tests/lazy-security-*.Tests.ps1) {
+            & $file.FullName
+          }
