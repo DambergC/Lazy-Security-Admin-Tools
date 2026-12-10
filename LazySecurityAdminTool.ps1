@@ -152,20 +152,19 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
       <Setter Property="Padding" Value="3"/>
     </Style>
     <Style TargetType="TabItem">
-      <Setter Property="Foreground" Value="#4b5563"/>
       <Setter Property="Margin" Value="0,0,4,0"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="TabItem">
-            <Border x:Name="Tab" CornerRadius="8,8,0,0" Background="#e5e9f0" BorderBrush="#d5dae3" BorderThickness="1,1,1,0" Padding="12,6">
+            <Border x:Name="Tab" CornerRadius="8,8,0,0" Background="#e5e9f0" BorderBrush="#d5dae3" BorderThickness="1,1,1,0" Padding="12,6" TextElement.Foreground="#4b5563">
               <ContentPresenter ContentSource="Header"/>
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property="IsSelected" Value="True">
                 <Setter TargetName="Tab" Property="Background" Value="White"/>
-                <Setter Property="Foreground" Value="#2f6fed"/>
+                <Setter TargetName="Tab" Property="TextElement.Foreground" Value="#2f6fed"/>
               </Trigger>
-              <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="#2f6fed"/></Trigger>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Tab" Property="TextElement.Foreground" Value="#2f6fed"/></Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
         </Setter.Value>
