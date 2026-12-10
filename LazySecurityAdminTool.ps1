@@ -2,12 +2,11 @@
 .SYNOPSIS
     Native WPF health dashboard: domain controllers, AD-scoped devices and single-device status.
 .DESCRIPTION
-    Tabs: Active Directory (one tile per domain controller), Devices (AD browser and
-    health tiles) and Single device (Windows Update, reboot, applications, OS, model
-    and a table view of CM/software logs).
+    Tabs: Active Directory, Devices (multi-device health), Server, Client and
+    Configuration. OU preferences and settings are saved beside this script.
     Select a domain, OU or container to inventory all descendant computer objects,
     including workstations and disabled accounts. Reuses Get-EnvironmentHealth.ps1
-    without an XML configuration. Domain-wide checks retain their original scope.
+    without the collector's report XML. Domain-wide checks retain their original scope.
     Requires Windows, Windows PowerShell 5.1, STA and the ActiveDirectory RSAT module.
 .EXAMPLE
     powershell.exe -NoProfile -STA -File .\LazySecurityAdminTool.ps1
@@ -33,6 +32,16 @@ foreach ($key in $HealthOptions.Keys) {
 }
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 . (Join-Path $PSScriptRoot 'checks/Get-LazySecurityDashboard.ps1')
+$settingsPath = Join-Path $PSScriptRoot 'LazySecurityAdminTool.settings.xml'
+try { $settings = Read-LazySecuritySettings -Path $settingsPath }
+catch {
+    [void][Windows.MessageBox]::Show("Cannot load settings: $($_.Exception.Message)`n$settingsPath", 'LazySecurityAdminTool', 'OK', 'Error')
+    throw
+}
+if ($PSBoundParameters.ContainsKey('HealthOptions')) { $settings.HealthOptions = $HealthOptions }
+else { $HealthOptions = $settings.HealthOptions }
+if ($PSBoundParameters.ContainsKey('OnlineTimeoutMs')) { $settings.OnlineTimeoutMs = $OnlineTimeoutMs }
+else { $OnlineTimeoutMs = [int]$settings.OnlineTimeoutMs }
 
 [xml]$xaml = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -202,7 +211,7 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
             <TextBlock x:Name="DcInfo" VerticalAlignment="Center" Margin="8,0" TextWrapping="Wrap"
                        Text="One tile per domain controller in the current domain: availability, replication, DNS, SYSVOL/NETLOGON, DFSR and time."/>
           </WrapPanel>
-          <ScrollViewer Grid.Row="1" MaxHeight="320" VerticalScrollBarVisibility="Auto" Margin="0,4">
+          <ScrollViewer x:Name="DcTileScroll" Grid.Row="1" MaxHeight="320" VerticalScrollBarVisibility="Auto" Margin="0,4">
             <WrapPanel x:Name="DcTiles"/>
           </ScrollViewer>
           <Border Grid.Row="2" Style="{StaticResource Card}">
@@ -285,42 +294,43 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
           </Grid>
         </DockPanel>
       </TabItem>
-      <TabItem Header="Single device">
+      <TabItem x:Name="ServerTab" Header="Server">
         <Grid Margin="0,8,0,0">
           <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/>
             <RowDefinition Height="8"/><RowDefinition Height="Auto"/><RowDefinition Height="1.3*"/>
           </Grid.RowDefinitions>
           <WrapPanel>
-            <TextBlock Text="Device" VerticalAlignment="Center" Margin="4,0,8,0"/>
-            <ComboBox x:Name="SingleName" IsEditable="True" Width="280" VerticalContentAlignment="Center" Margin="4" Padding="6"
-                      ToolTip="Type a computer name or pick one loaded on the Devices tab"/>
-            <Button x:Name="SingleRun" Content="Get status"/>
-            <Button x:Name="CmLogs" Style="{StaticResource Secondary}" Content="CM logs"/>
-            <Button x:Name="SoftwareLogs" Style="{StaticResource Secondary}" Content="Software logs"/>
-            <Button x:Name="OpenFolder" Style="{StaticResource Secondary}" Content="Open log folder in Explorer" IsEnabled="False"/>
+            <ComboBox x:Name="ServerSingleName" IsEditable="True" Width="280" VerticalContentAlignment="Center" Margin="4" Padding="6"
+                      ToolTip="Type a server name or select one from the preferred Server OU"/>
+            <Button x:Name="ServerRefresh" Content="Refresh OU list" Style="{StaticResource Secondary}"/>
+            <Button x:Name="ServerSingleRun" Content="Get status"/>
+            <Button x:Name="ServerCmLogs" Style="{StaticResource Secondary}" Content="CM logs"/>
+            <Button x:Name="ServerSoftwareLogs" Style="{StaticResource Secondary}" Content="Software logs"/>
+            <Button x:Name="ServerOpenFolder" Style="{StaticResource Secondary}" Content="Open log folder in Explorer" IsEnabled="False"/>
+            <TextBlock x:Name="ServerScope" Text="Set the preferred Server OU in Configuration, or enter a name." TextWrapping="Wrap" Margin="4"/>
           </WrapPanel>
-          <ScrollViewer Grid.Row="1" MaxHeight="230" VerticalScrollBarVisibility="Auto" Margin="0,4">
-            <WrapPanel x:Name="SingleTiles"/>
+          <ScrollViewer x:Name="ServerTileScroll" Grid.Row="1" MaxHeight="230" VerticalScrollBarVisibility="Auto" Margin="0,4">
+            <WrapPanel x:Name="ServerSingleTiles"/>
           </ScrollViewer>
           <Border Grid.Row="2" Style="{StaticResource Card}">
             <DockPanel>
-              <TextBlock x:Name="SingleDataTitle" DockPanel.Dock="Top" FontWeight="SemiBold" Margin="6,4" TextWrapping="Wrap"
+              <TextBlock x:Name="ServerSingleDataTitle" DockPanel.Dock="Top" FontWeight="SemiBold" Margin="6,4" TextWrapping="Wrap"
                          Text="Get status, then click a tile: Windows update, Reboot time, Installed applications, OS version or Device model."/>
-              <DataGrid x:Name="SingleData" AutoGenerateColumns="True"/>
+              <DataGrid x:Name="ServerSingleData" AutoGenerateColumns="True"/>
             </DockPanel>
           </Border>
           <GridSplitter Grid.Row="3" Height="8" HorizontalAlignment="Stretch" Background="Transparent"/>
           <WrapPanel Grid.Row="4">
             <TextBlock Text="Log" FontWeight="SemiBold" VerticalAlignment="Center" Margin="4,0,8,0"/>
-            <ComboBox x:Name="LogFiles" Width="340" DisplayMemberPath="Display" Margin="4" Padding="6"/>
-            <Button x:Name="ShowLog" Content="Show log" IsEnabled="False"/>
-            <TextBox x:Name="LogFind" Width="220" Margin="4" ToolTip="Filter log rows"/>
-            <CheckBox x:Name="LogProblems" Content="Warnings and errors only" VerticalAlignment="Center" Margin="8,0"/>
-            <TextBlock x:Name="LogInfo" VerticalAlignment="Center" Margin="8,0" Foreground="#5f6b7a" Text="Choose CM logs or Software logs to list log files."/>
+            <ComboBox x:Name="ServerLogFiles" Width="340" DisplayMemberPath="Display" Margin="4" Padding="6"/>
+            <Button x:Name="ServerShowLog" Content="Show log" IsEnabled="False"/>
+            <TextBox x:Name="ServerLogFind" Width="220" Margin="4" ToolTip="Filter log rows"/>
+            <CheckBox x:Name="ServerLogProblems" Content="Warnings and errors only" VerticalAlignment="Center" Margin="8,0"/>
+            <TextBlock x:Name="ServerLogInfo" VerticalAlignment="Center" Margin="8,0" Foreground="#5f6b7a" Text="Choose CM logs or Software logs to list log files."/>
           </WrapPanel>
           <Border Grid.Row="5" Style="{StaticResource Card}">
-            <DataGrid x:Name="LogGrid">
+            <DataGrid x:Name="ServerLogGrid">
               <DataGrid.Columns>
                 <DataGridTextColumn Header="Time" Binding="{Binding Time}" Width="150"/>
                 <DataGridTextColumn Header="Type" Binding="{Binding Type}" Width="80"/>
@@ -336,6 +346,85 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
           </Border>
         </Grid>
       </TabItem>
+      <TabItem x:Name="ClientTab" Header="Client">
+        <Grid Margin="0,8,0,0">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/>
+            <RowDefinition Height="8"/><RowDefinition Height="Auto"/><RowDefinition Height="1.3*"/>
+          </Grid.RowDefinitions>
+          <WrapPanel>
+            <ComboBox x:Name="ClientSingleName" IsEditable="True" Width="280" VerticalContentAlignment="Center" Margin="4" Padding="6"
+                      ToolTip="Type a client name or select one from the preferred Device OU"/>
+            <Button x:Name="ClientRefresh" Content="Refresh OU list" Style="{StaticResource Secondary}"/>
+            <Button x:Name="ClientSingleRun" Content="Get status"/>
+            <Button x:Name="ClientCmLogs" Style="{StaticResource Secondary}" Content="CM logs"/>
+            <Button x:Name="ClientSoftwareLogs" Style="{StaticResource Secondary}" Content="Software logs"/>
+            <Button x:Name="ClientOpenFolder" Style="{StaticResource Secondary}" Content="Open log folder in Explorer" IsEnabled="False"/>
+            <TextBlock x:Name="ClientScope" Text="Set the preferred Device OU in Configuration, or enter a name." TextWrapping="Wrap" Margin="4"/>
+          </WrapPanel>
+          <ScrollViewer x:Name="ClientTileScroll" Grid.Row="1" MaxHeight="230" VerticalScrollBarVisibility="Auto" Margin="0,4">
+            <WrapPanel x:Name="ClientSingleTiles"/>
+          </ScrollViewer>
+          <Border Grid.Row="2" Style="{StaticResource Card}">
+            <DockPanel>
+              <TextBlock x:Name="ClientSingleDataTitle" DockPanel.Dock="Top" FontWeight="SemiBold" Margin="6,4" TextWrapping="Wrap"
+                         Text="Get status, then click a tile: Windows update, Reboot time, Installed applications, OS version or Device model."/>
+              <DataGrid x:Name="ClientSingleData" AutoGenerateColumns="True"/>
+            </DockPanel>
+          </Border>
+          <GridSplitter Grid.Row="3" Height="8" HorizontalAlignment="Stretch" Background="Transparent"/>
+          <WrapPanel Grid.Row="4">
+            <TextBlock Text="Log" FontWeight="SemiBold" VerticalAlignment="Center" Margin="4,0,8,0"/>
+            <ComboBox x:Name="ClientLogFiles" Width="340" DisplayMemberPath="Display" Margin="4" Padding="6"/>
+            <Button x:Name="ClientShowLog" Content="Show log" IsEnabled="False"/>
+            <TextBox x:Name="ClientLogFind" Width="220" Margin="4" ToolTip="Filter log rows"/>
+            <CheckBox x:Name="ClientLogProblems" Content="Warnings and errors only" VerticalAlignment="Center" Margin="8,0"/>
+            <TextBlock x:Name="ClientLogInfo" VerticalAlignment="Center" Margin="8,0" Foreground="#5f6b7a" Text="Choose CM logs or Software logs to list log files."/>
+          </WrapPanel>
+          <Border Grid.Row="5" Style="{StaticResource Card}">
+            <DataGrid x:Name="ClientLogGrid">
+              <DataGrid.Columns>
+                <DataGridTextColumn Header="Time" Binding="{Binding Time}" Width="150"/>
+                <DataGridTextColumn Header="Type" Binding="{Binding Type}" Width="80"/>
+                <DataGridTextColumn Header="Component" Binding="{Binding Component}" Width="170"/>
+                <DataGridTextColumn Header="Thread" Binding="{Binding Thread}" Width="70"/>
+                <DataGridTextColumn Header="Message" Binding="{Binding Message}" Width="*">
+                  <DataGridTextColumn.ElementStyle>
+                    <Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/></Style>
+                  </DataGridTextColumn.ElementStyle>
+                </DataGridTextColumn>
+              </DataGrid.Columns>
+            </DataGrid>
+          </Border>
+        </Grid>
+      </TabItem>
+      <TabItem Header="Configuration">
+        <Grid Margin="0,8,0,0">
+          <Grid.ColumnDefinitions><ColumnDefinition Width="320"/><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+          <DockPanel>
+            <Button x:Name="ConfigBrowse" DockPanel.Dock="Top" Content="Browse OUs in current domain"/>
+            <TreeView x:Name="ConfigDirectory"/>
+          </DockPanel>
+          <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto">
+            <StackPanel>
+              <TextBlock Text="Select an OU in the tree, then assign it to Server or Client. Descendant computer objects populate the matching dropdown." TextWrapping="Wrap" Margin="4,8"/>
+              <Button x:Name="ConfigUseServer" Content="Use selected OU for Server"/>
+              <TextBox x:Name="ConfigServerOU" IsReadOnly="True" Margin="4"/>
+              <Button x:Name="ConfigClearServer" Content="Clear Server OU" Style="{StaticResource Secondary}"/>
+              <Button x:Name="ConfigUseClient" Content="Use selected OU for Client"/>
+              <TextBox x:Name="ConfigClientOU" IsReadOnly="True" Margin="4"/>
+              <Button x:Name="ConfigClearClient" Content="Clear Client OU" Style="{StaticResource Secondary}"/>
+              <TextBlock Text="Background behind tiles (#RRGGBB). Default: purple #ede9fe." Margin="4,12,4,4"/>
+              <TextBox x:Name="ConfigColor" Margin="4"/>
+              <TextBlock Text="Device online timeout (100-60000 ms)" Margin="4,12,4,4"/>
+              <TextBox x:Name="ConfigTimeout" Margin="4"/>
+              <TextBlock Text="The extended-security checkbox and current HealthOptions launch parameters are also saved. Do not store credentials or secrets here." TextWrapping="Wrap" Margin="4,12"/>
+              <Button x:Name="ConfigSave" Content="Save settings and refresh dropdowns"/>
+              <TextBlock x:Name="ConfigPath" TextWrapping="Wrap" Margin="4,12"/>
+            </StackPanel>
+          </ScrollViewer>
+        </Grid>
+      </TabItem>
     </TabControl>
   </DockPanel>
 </Window>
@@ -344,16 +433,24 @@ $reader = New-Object System.Xml.XmlNodeReader $xaml
 try { $window = [Windows.Markup.XamlReader]::Load($reader) } finally { $reader.Close() }
 $ui = @{}
 foreach ($name in @('MainTabs','Connect','Discover','Scan','OpenSingle','Security','Scope','DataScope','Progress','Status','Directory','Find','Clear','Tabs','TileScroll','Tiles','Results','DeviceGrid','Detail',
-        'LoadDcs','DcShowAll','DcInfo','DcTiles','DcResults','DcDetail',
-        'SingleName','SingleRun','CmLogs','SoftwareLogs','OpenFolder','SingleTiles','SingleDataTitle','SingleData',
-        'LogFiles','ShowLog','LogFind','LogProblems','LogInfo','LogGrid')) {
+        'LoadDcs','DcShowAll','DcInfo','DcTiles','DcResults','DcDetail','DcTileScroll','ServerTab','ClientTab',
+        'ConfigBrowse','ConfigDirectory','ConfigUseServer','ConfigUseClient','ConfigClearServer','ConfigClearClient',
+        'ConfigServerOU','ConfigClientOU','ConfigColor','ConfigTimeout','ConfigSave','ConfigPath')) {
     $ui[$name] = $window.FindName($name)
 }
 $state = @{
     Work = $null; Domain = $null; LoadedScope = $null
     Devices = @(); Results = @(); Check = $null
     DcReport = $null; DcKey = $null
-    Single = @(); LogFolder = $null; LogEntries = @()
+}
+$views = @{}
+foreach ($role in @('Server','Client')) {
+    $controls = @{}
+    foreach ($name in @('SingleName','Refresh','Scope','SingleRun','CmLogs','SoftwareLogs','OpenFolder','TileScroll','SingleTiles','SingleDataTitle','SingleData',
+            'LogFiles','ShowLog','LogFind','LogProblems','LogInfo','LogGrid')) {
+        $controls[$name] = $window.FindName($role + $name)
+    }
+    $views[$role] = @{ Role = $role; Ui = $controls; Single = @(); LogFolder = $null; LogEntries = @(); Target = ''; UpdatingNames = $false }
 }
 
 function Set-LazyBusy {
@@ -366,9 +463,15 @@ function Set-LazyBusy {
     $ui.Scan.IsEnabled = -not $Busy -and $state.Devices.Count -gt 0 -and
         $null -ne $ui.Directory.SelectedItem -and $state.LoadedScope -eq $ui.Directory.SelectedItem.Tag.DN
     $ui.OpenSingle.IsEnabled = -not $Busy -and $null -ne $ui.DeviceGrid.SelectedItem
-    foreach ($control in @($ui.LoadDcs, $ui.SingleName, $ui.SingleRun, $ui.CmLogs, $ui.SoftwareLogs, $ui.LogFiles)) { $control.IsEnabled = -not $Busy }
-    $ui.ShowLog.IsEnabled = -not $Busy -and $null -ne $ui.LogFiles.SelectedItem
-    $ui.OpenFolder.IsEnabled = -not $Busy -and [bool]$state.LogFolder
+    foreach ($control in @($ui.LoadDcs, $ui.ConfigBrowse, $ui.ConfigDirectory, $ui.ConfigUseServer, $ui.ConfigUseClient,
+            $ui.ConfigClearServer, $ui.ConfigClearClient, $ui.ConfigColor, $ui.ConfigTimeout, $ui.ConfigSave)) {
+        $control.IsEnabled = -not $Busy
+    }
+    foreach ($view in $views.Values) {
+        foreach ($name in @('SingleName','Refresh','SingleRun','CmLogs','SoftwareLogs','LogFiles')) { $view.Ui[$name].IsEnabled = -not $Busy }
+        $view.Ui.ShowLog.IsEnabled = -not $Busy -and $null -ne $view.Ui.LogFiles.SelectedItem
+        $view.Ui.OpenFolder.IsEnabled = -not $Busy -and [bool]$view.LogFolder
+    }
 }
 
 function New-LazyTile {
@@ -396,20 +499,21 @@ function New-LazyTile {
 }
 
 function Get-LazySelectedDevice {
-    $name = ([string]$ui.SingleName.Text).Trim()
+    param([hashtable] $View)
+    $name = ([string]$View.Ui.SingleName.Text).Trim()
     if (-not (Test-LazyComputerName $name)) { throw "Enter a valid computer name (letters, digits, hyphens and dots): '$name'" }
     $name
 }
 
 function Start-LazyWork {
-    param([string] $Kind, [scriptblock] $Code, [object[]] $Arguments = @(), $Node)
+    param([string] $Kind, [scriptblock] $Code, [object[]] $Arguments = @(), $Node, $View)
     if ($state.Work) { throw 'An operation is already running.' }
     $ps = [PowerShell]::Create()
     try {
         [void]$ps.AddScript($Code.ToString())
         foreach ($argument in $Arguments) { [void]$ps.AddArgument($argument) }
         $handle = $ps.BeginInvoke()
-        $state.Work = @{ PowerShell = $ps; Handle = $handle; Kind = $Kind; Node = $Node }
+        $state.Work = @{ PowerShell = $ps; Handle = $handle; Kind = $Kind; Node = $Node; View = $View }
         Set-LazyBusy $true
         $ui.Status.Text = "$Kind running..."
     } catch {
@@ -507,48 +611,90 @@ function Update-LazyDcDashboard {
 }
 
 function Show-LazySingleResult {
-    param($Result)
-    $ui.SingleDataTitle.Text = '{0}: {1} - {2}' -f $Result.Check, $Result.Status, $Result.Detail
-    $ui.SingleData.ItemsSource = (ConvertTo-LazyDataTable -InputObject @($Result.Data)).DefaultView
+    param([hashtable] $View, $Result)
+    $View.Ui.SingleDataTitle.Text = '{0} | {1}: {2} - {3}' -f $Result.Target, $Result.Check, $Result.Status, $Result.Detail
+    $View.Ui.SingleData.ItemsSource = (ConvertTo-LazyDataTable -InputObject @($Result.Data)).DefaultView
 }
 
 function Update-LazySingleDashboard {
-    $ui.SingleTiles.Children.Clear()
-    foreach ($result in $state.Single) {
+    param([hashtable] $View)
+    $View.Ui.SingleTiles.Children.Clear()
+    foreach ($result in $View.Single) {
         $summary = if ([string]$result.Detail -and ([string]$result.Detail).Length -gt 160) { ([string]$result.Detail).Substring(0, 157) + '...' } else { [string]$result.Detail }
-        [void]$ui.SingleTiles.Children.Add((New-LazyTile $result.Check $result.Status $summary (Get-LazyStatusColor $result.Status) $result {
+        [void]$View.Ui.SingleTiles.Children.Add((New-LazyTile $result.Check $result.Status $summary (Get-LazyStatusColor $result.Status) @{ View = $View; Result = $result } {
             param($sender, $eventArgs)
-            Show-LazySingleResult $sender.Tag
+            Show-LazySingleResult $sender.Tag.View $sender.Tag.Result
         }))
     }
-    $first = @($state.Single | Where-Object Check -eq 'Windows update') + @($state.Single) | Select-Object -First 1
-    if ($first) { Show-LazySingleResult $first }
-    else { $ui.SingleData.ItemsSource = $null }
+    $first = @($View.Single | Where-Object Check -eq 'Windows update') + @($View.Single) | Select-Object -First 1
+    if ($first) { Show-LazySingleResult $View $first }
+    else { $View.Ui.SingleData.ItemsSource = $null }
 }
 
 function Update-LazyLogView {
-    $query = $ui.LogFind.Text
-    $problemsOnly = [bool]$ui.LogProblems.IsChecked
-    $rows = @($state.LogEntries | Where-Object {
+    param([hashtable] $View)
+    $query = $View.Ui.LogFind.Text
+    $problemsOnly = [bool]$View.Ui.LogProblems.IsChecked
+    $rows = @($View.LogEntries | Where-Object {
         (-not $problemsOnly -or $_.Type -in @('Error', 'Warning')) -and
         (-not $query -or ('{0} {1} {2}' -f $_.Component, $_.Message, $_.Time).IndexOf($query, [StringComparison]::OrdinalIgnoreCase) -ge 0)
     })
-    $ui.LogGrid.ItemsSource = $rows
-    if ($state.LogEntries.Count) { $ui.LogInfo.Text = '{0} of {1} rows' -f $rows.Count, $state.LogEntries.Count }
+    $View.Ui.LogGrid.ItemsSource = $rows
+    $View.Ui.LogInfo.Text = '{0} of {1} rows' -f $rows.Count, $View.LogEntries.Count
 }
 
-function Update-LazyDeviceNames {
-    $text = $ui.SingleName.Text
-    $ui.SingleName.ItemsSource = @($state.Devices | ForEach-Object { if ($_.DNSHostName) { $_.DNSHostName } else { $_.Name } } | Sort-Object -Unique)
-    $ui.SingleName.Text = $text
+function Reset-LazyDeviceView {
+    param([hashtable] $View)
+    $View.Target = $View.Ui.SingleName.Text
+    $View.Single = @()
+    Update-LazySingleDashboard $View
+    $View.Ui.SingleDataTitle.Text = 'Get status for ' + $View.Target
+    $View.LogFolder = $null
+    $View.LogEntries = @()
+    $View.Ui.LogFiles.ItemsSource = @()
+    Update-LazyLogView $View
+    Set-LazyBusy ($null -ne $state.Work)
+}
+
+function Set-LazyPreferredDeviceLists {
+    param([object[]] $Lists)
+    foreach ($list in $Lists) {
+        $view = $views[$list.Role]
+        $text = $view.Ui.SingleName.Text
+        $view.UpdatingNames = $true
+        try {
+            $view.Ui.SingleName.ItemsSource = @($list.Devices | ForEach-Object { if ($_.DNSHostName) { $_.DNSHostName } else { $_.Name } } | Sort-Object -Unique)
+            $view.Ui.SingleName.Text = $text
+        } finally { $view.UpdatingNames = $false }
+        $view.Ui.Scope.Text = if ($list.Error) { "$($list.Scope): $($list.Error)" }
+            elseif (-not $list.Scope) { "No preferred $($list.Role) OU configured. Enter a name or set an OU in Configuration." }
+            else { '{0}: {1} computer(s)' -f $list.Scope, $view.Ui.SingleName.Items.Count }
+    }
+}
+
+function Start-LazyPreferredDeviceLists {
+    Start-LazyWork -Kind 'Preferred OU lists' -Code {
+        param($helper, $serverOU, $clientOU)
+        $ErrorActionPreference = 'Stop'
+        . $helper
+        if ($serverOU -or $clientOU) { Import-Module ActiveDirectory -ErrorAction Stop }
+        Get-LazyPreferredDeviceLists -ServerOU $serverOU -ClientOU $clientOU
+    } -Arguments @($helper, $settings.ServerOU, $settings.ClientOU)
+}
+
+function Set-LazyTileBackground {
+    foreach ($control in @($ui.TileScroll, $ui.DcTileScroll, $views.Server.Ui.TileScroll, $views.Client.Ui.TileScroll)) {
+        $control.Background = $settings.TileBackground
+        $control.Padding = '6'
+    }
 }
 
 function Start-LazyLogList {
-    param([ValidateSet('CM', 'Software')] [string] $Kind)
+    param([hashtable] $View, [ValidateSet('CM', 'Software')] [string] $Kind)
     try {
-        $name = Get-LazySelectedDevice
+        $name = Get-LazySelectedDevice $View
         $folder = Get-LazyDeviceLogFolder -ComputerName $name -Kind $Kind
-        Start-LazyWork -Kind 'List logs' -Code {
+        Start-LazyWork -Kind 'List logs' -View $View -Code {
             param($helper, $folder)
             $ErrorActionPreference = 'Stop'
             . $helper
@@ -581,12 +727,10 @@ $ui.DcShowAll.Add_Click({ $state.DcKey = $null; $ui.DcDetail.Text = 'Showing all
 $ui.OpenSingle.Add_Click({
     $device = $ui.DeviceGrid.SelectedItem
     if (-not $device) { return }
-    $ui.SingleName.Text = $(if ($device.DNSHostName) { $device.DNSHostName } else { $device.Name })
-    $ui.MainTabs.SelectedIndex = 2
+    $role = if ($device.OperatingSystem -match 'Server') { 'Server' } else { 'Client' }
+    $views[$role].Ui.SingleName.Text = $(if ($device.DNSHostName) { $device.DNSHostName } else { $device.Name })
+    $ui.MainTabs.SelectedItem = $ui[$role + 'Tab']
 })
-$ui.LogFind.Add_TextChanged({ Update-LazyLogView })
-$ui.LogProblems.Add_Click({ Update-LazyLogView })
-$ui.LogFiles.Add_SelectionChanged({ Set-LazyBusy ($null -ne $state.Work) })
 $ui.Directory.Add_SelectedItemChanged({
     if ($ui.Directory.SelectedItem) {
         $ui.Scope.Text = 'Selected subtree: ' + $ui.Directory.SelectedItem.Tag.DN
@@ -644,43 +788,122 @@ $ui.LoadDcs.Add_Click({
         } -Arguments @($helper, (Join-Path $PSScriptRoot 'checks'))
     } catch { $ui.Status.Text = "Domain controller checks failed: $($_.Exception.Message)" }
 })
-$ui.SingleRun.Add_Click({
+$nameDescriptor = [ComponentModel.DependencyPropertyDescriptor]::FromProperty([Windows.Controls.ComboBox]::TextProperty, [Windows.Controls.ComboBox])
+foreach ($view in $views.Values) {
+    foreach ($control in $view.Ui.Values) { $control.Tag = $view }
+    $view.Ui.SingleRun.Add_Click({
+        param($sender, $eventArgs)
+        $view = $sender.Tag
+        try {
+            $name = Get-LazySelectedDevice $view
+            $view.Single = @()
+            Update-LazySingleDashboard $view
+            $view.Ui.SingleDataTitle.Text = "Collecting status for $name..."
+            Start-LazyWork -Kind 'Device status' -View $view -Code {
+                param($helper, $checks, $name, $timeout)
+                $ErrorActionPreference = 'Stop'
+                . (Join-Path $checks 'Format-HealthDate.ps1')
+                . (Join-Path $checks 'Get-InstalledUpdateHealth.ps1')
+                . $helper
+                Get-LazySingleDeviceStatus -ComputerName $name -OnlineTimeoutMs $timeout
+            } -Arguments @($helper, (Join-Path $PSScriptRoot 'checks'), $name, $OnlineTimeoutMs)
+        } catch { $ui.Status.Text = "Device status failed: $($_.Exception.Message)" }
+    })
+    $view.Ui.SingleName.Add_KeyDown({
+        param($sender, $eventArgs)
+        $button = $sender.Tag.Ui.SingleRun
+        if ($eventArgs.Key -eq 'Return' -and $button.IsEnabled) {
+            $button.RaiseEvent((New-Object Windows.RoutedEventArgs ([Windows.Controls.Primitives.ButtonBase]::ClickEvent)))
+        }
+    })
+    $view.NameChanged = [EventHandler]{
+        param($sender, $eventArgs)
+        $view = $sender.Tag
+        if (-not $view.UpdatingNames -and $view.Target -ne $view.Ui.SingleName.Text) { Reset-LazyDeviceView $view }
+    }
+    $nameDescriptor.AddValueChanged($view.Ui.SingleName, $view.NameChanged)
+    $view.Ui.Refresh.Add_Click({
+        try { Start-LazyPreferredDeviceLists }
+        catch { $ui.Status.Text = "OU refresh failed: $($_.Exception.Message)" }
+    })
+    $view.Ui.CmLogs.Add_Click({ param($sender, $eventArgs) Start-LazyLogList -View $sender.Tag -Kind CM })
+    $view.Ui.SoftwareLogs.Add_Click({ param($sender, $eventArgs) Start-LazyLogList -View $sender.Tag -Kind Software })
+    $view.Ui.LogFind.Add_TextChanged({ param($sender, $eventArgs) Update-LazyLogView $sender.Tag })
+    $view.Ui.LogProblems.Add_Click({ param($sender, $eventArgs) Update-LazyLogView $sender.Tag })
+    $view.Ui.LogFiles.Add_SelectionChanged({ Set-LazyBusy ($null -ne $state.Work) })
+    $view.Ui.OpenFolder.Add_Click({
+        param($sender, $eventArgs)
+        try { Start-Process -FilePath explorer.exe -ArgumentList ('"{0}"' -f $sender.Tag.LogFolder) }
+        catch { $ui.Status.Text = "Could not open Explorer: $($_.Exception.Message)" }
+    })
+    $view.Ui.ShowLog.Add_Click({
+        param($sender, $eventArgs)
+        $view = $sender.Tag
+        $file = $view.Ui.LogFiles.SelectedItem
+        if (-not $file) { return }
+        try {
+            Start-LazyWork -Kind 'Read log' -View $view -Code {
+                param($helper, $path)
+                $ErrorActionPreference = 'Stop'
+                . $helper
+                Read-LazyLogFile -Path $path
+            } -Arguments @($helper, $file.FullName)
+        } catch { $ui.Status.Text = "Read log failed: $($_.Exception.Message)" }
+    })
+}
+$ui.ConfigServerOU.Text = $settings.ServerOU
+$ui.ConfigClientOU.Text = $settings.ClientOU
+$ui.ConfigColor.Text = $settings.TileBackground
+$ui.ConfigTimeout.Text = [string]$settings.OnlineTimeoutMs
+$ui.ConfigPath.Text = "Settings file: $settingsPath"
+$ui.ConfigBrowse.Add_Click({
     try {
-        $name = Get-LazySelectedDevice
-        $state.Single = @()
-        Update-LazySingleDashboard
-        $ui.SingleDataTitle.Text = "Collecting status for $name..."
-        Start-LazyWork -Kind 'Device status' -Code {
-            param($helper, $checks, $name, $timeout)
+        Start-LazyWork -Kind 'Browse configuration' -Code {
             $ErrorActionPreference = 'Stop'
-            . (Join-Path $checks 'Format-HealthDate.ps1')
-            . (Join-Path $checks 'Get-InstalledUpdateHealth.ps1')
-            . $helper
-            Get-LazySingleDeviceStatus -ComputerName $name -OnlineTimeoutMs $timeout
-        } -Arguments @($helper, (Join-Path $PSScriptRoot 'checks'), $name, $OnlineTimeoutMs)
-    } catch { $ui.Status.Text = "Device status failed: $($_.Exception.Message)" }
+            Import-Module ActiveDirectory -ErrorAction Stop
+            Get-ADDomain -ErrorAction Stop | Select-Object DNSRoot, DistinguishedName
+        }
+    } catch { $ui.Status.Text = "OU browsing failed: $($_.Exception.Message)" }
 })
-$ui.SingleName.Add_KeyDown({
-    param($sender, $eventArgs)
-    if ($eventArgs.Key -eq 'Return' -and $ui.SingleRun.IsEnabled) { $ui.SingleRun.RaiseEvent((New-Object Windows.RoutedEventArgs ([Windows.Controls.Primitives.ButtonBase]::ClickEvent))) }
-})
-$ui.CmLogs.Add_Click({ Start-LazyLogList -Kind CM })
-$ui.SoftwareLogs.Add_Click({ Start-LazyLogList -Kind Software })
-$ui.OpenFolder.Add_Click({
-    try { Start-Process -FilePath explorer.exe -ArgumentList ('"{0}"' -f $state.LogFolder) }
-    catch { $ui.Status.Text = "Could not open Explorer: $($_.Exception.Message)" }
-})
-$ui.ShowLog.Add_Click({
-    $file = $ui.LogFiles.SelectedItem
-    if (-not $file) { return }
+foreach ($role in @('Server','Client')) {
+    $ui['ConfigUse' + $role].Tag = $role
+    $ui['ConfigUse' + $role].Add_Click({
+        param($sender, $eventArgs)
+        $selected = $ui.ConfigDirectory.SelectedItem
+        if (-not $selected -or $selected.Tag.DN -notmatch '\AOU=') {
+            $ui.Status.Text = 'Select an organizational unit, not the domain or a container.'
+            return
+        }
+        $ui['Config' + $sender.Tag + 'OU'].Text = $selected.Tag.DN
+        $ui.Status.Text = 'OU selected. Click Save settings and refresh dropdowns to apply.'
+    })
+    $ui['ConfigClear' + $role].Tag = $role
+    $ui['ConfigClear' + $role].Add_Click({
+        param($sender, $eventArgs)
+        $ui['Config' + $sender.Tag + 'OU'].Clear()
+        $ui.Status.Text = 'OU cleared. Click Save settings and refresh dropdowns to apply.'
+    })
+}
+$ui.ConfigSave.Add_Click({
     try {
-        Start-LazyWork -Kind 'Read log' -Code {
-            param($helper, $path)
-            $ErrorActionPreference = 'Stop'
-            . $helper
-            Read-LazyLogFile -Path $path
-        } -Arguments @($helper, $file.FullName)
-    } catch { $ui.Status.Text = "Read log failed: $($_.Exception.Message)" }
+        $next = New-LazySecuritySettings
+        $next.ServerOU = $ui.ConfigServerOU.Text
+        $next.ClientOU = $ui.ConfigClientOU.Text
+        $next.TileBackground = $ui.ConfigColor.Text.Trim()
+        $next.OnlineTimeoutMs = $ui.ConfigTimeout.Text.Trim()
+        $next.HealthOptions = $HealthOptions.Clone()
+        $next.HealthOptions.ServerSecurityChecks = [bool]$ui.Security.IsChecked
+        Save-LazySecuritySettings -Path $settingsPath -Settings $next
+        $script:settings = $next
+        $script:HealthOptions = $next.HealthOptions
+        $script:OnlineTimeoutMs = [int]$next.OnlineTimeoutMs
+        Set-LazyTileBackground
+        $ui.ConfigPath.Text = "Saved settings: $settingsPath"
+        Start-LazyPreferredDeviceLists
+    } catch {
+        $ui.Status.Text = "Save/apply settings failed: $($_.Exception.Message)"
+        [void][Windows.MessageBox]::Show($window, $ui.Status.Text, 'LazySecurityAdminTool', 'OK', 'Error')
+    }
 })
 
 $timer = New-Object Windows.Threading.DispatcherTimer
@@ -692,6 +915,19 @@ $timer.Add_Tick({
         $output = @($work.PowerShell.EndInvoke($work.Handle))
         if ($work.PowerShell.HadErrors) { throw ($work.PowerShell.Streams.Error | Out-String) }
         switch ($work.Kind) {
+            'Browse configuration' {
+                $domain = $output[0]
+                $ui.ConfigDirectory.Items.Clear()
+                [void]$ui.ConfigDirectory.Items.Add((New-LazyNode $domain.DNSRoot $domain.DistinguishedName))
+                $ui.ConfigDirectory.Items[0].IsSelected = $true
+                $ui.Status.Text = 'Expand the domain and select an OU to assign to Server or Client.'
+            }
+            'Preferred OU lists' {
+                Set-LazyPreferredDeviceLists $output
+                $failures = @($output | Where-Object Error | ForEach-Object { "$($_.Role): $($_.Error)" })
+                $ui.Status.Text = if ($failures.Count) { 'OU refresh failed: ' + ($failures -join '; ') }
+                    else { 'Preferred OU lists refreshed. Server and Client selections remain independent.' }
+            }
             'Connect AD' {
                 $state.Domain = $output[0]
                 $state.LoadedScope = $null
@@ -723,7 +959,6 @@ $timer.Add_Tick({
                 $ui.Detail.Clear()
                 Update-LazyDashboard
                 $ui.Tabs.SelectedIndex = $ui.Tabs.Items.Count - 1
-                Update-LazyDeviceNames
                 $ui.Status.Text = "$($output.Count) devices loaded (all descendant computer objects, including disabled accounts)."
             }
             'Health checks' {
@@ -731,7 +966,6 @@ $timer.Add_Tick({
                 $state.Results = @($output[0].Results)
                 $state.Check = $null
                 $ui.Tabs.SelectedIndex = 0
-                Update-LazyDeviceNames
                 Update-LazyDashboard
                 $ui.Status.Text = 'Completed {0:u} | Scope: {1} | {2} devices | {3} results. Click a tile for all targets; select a row for full data.' -f [datetime]::UtcNow, $state.LoadedScope, $state.Devices.Count, $state.Results.Count
             }
@@ -743,30 +977,37 @@ $timer.Add_Tick({
                 $ui.Status.Text = "$(@($state.DcReport.Results).Count) domain controller results."
             }
             'Device status' {
-                $state.Single = @($output)
-                Update-LazySingleDashboard
-                $ui.Status.Text = 'Status for {0} collected {1:u}. Click a tile to see its data.' -f $state.Single[0].Target, [datetime]::UtcNow
+                $work.View.Single = @($output)
+                Update-LazySingleDashboard $work.View
+                $ui.Status.Text = 'Status for {0} collected {1:u}. Click a tile to see its data.' -f $work.View.Single[0].Target, [datetime]::UtcNow
             }
             'List logs' {
-                $state.LogFolder = $output[0].Folder
-                $state.LogEntries = @()
-                $ui.LogFiles.ItemsSource = @($output[0].Files | ForEach-Object {
+                $view = $work.View
+                $view.LogFolder = $output[0].Folder
+                $view.LogEntries = @()
+                $view.Ui.LogFiles.ItemsSource = @($output[0].Files | ForEach-Object {
                     $_ | Add-Member -NotePropertyName Display -NotePropertyValue ('{0}  ({1}, {2} KB)' -f $_.Name, $_.LastWriteTime, $_.SizeKB) -PassThru
                 })
-                if ($ui.LogFiles.Items.Count) { $ui.LogFiles.SelectedIndex = 0 }
-                Update-LazyLogView
-                $ui.LogInfo.Text = '{0} log file(s) in {1}' -f $ui.LogFiles.Items.Count, $state.LogFolder
-                $ui.Status.Text = $ui.LogInfo.Text
+                if ($view.Ui.LogFiles.Items.Count) { $view.Ui.LogFiles.SelectedIndex = 0 }
+                Update-LazyLogView $view
+                $view.Ui.LogInfo.Text = '{0} log file(s) in {1}' -f $view.Ui.LogFiles.Items.Count, $view.LogFolder
+                $ui.Status.Text = $view.Ui.LogInfo.Text
             }
             'Read log' {
                 $log = $output[0]
-                $state.LogEntries = @($log.Entries)
-                Update-LazyLogView
-                $ui.Status.Text = '{0}: {1} rows{2}' -f $log.Path, $state.LogEntries.Count, $(if ($log.Truncated) { ' (large file: only the last 10 MB was read)' })
+                $work.View.LogEntries = @($log.Entries)
+                Update-LazyLogView $work.View
+                $ui.Status.Text = '{0}: {1} rows{2}' -f $log.Path, $work.View.LogEntries.Count, $(if ($log.Truncated) { ' (large file: only the last 10 MB was read)' })
             }
         }
     } catch {
         if ($work.Kind -eq 'Browse containers') { $work.Node.IsExpanded = $false }
+        if ($work.Kind -eq 'Preferred OU lists') {
+            Set-LazyPreferredDeviceLists @(
+                [pscustomobject]@{ Role = 'Server'; Scope = $settings.ServerOU; Devices = @(); Error = $_.Exception.Message }
+                [pscustomobject]@{ Role = 'Client'; Scope = $settings.ClientOU; Devices = @(); Error = $_.Exception.Message }
+            )
+        }
         $ui.Status.Text = "$($work.Kind) failed: $($_.Exception.Message)"
         [void][Windows.MessageBox]::Show($window, $ui.Status.Text, 'LazySecurityAdminTool', 'OK', 'Error')
     } finally {
@@ -775,12 +1016,20 @@ $timer.Add_Tick({
         Set-LazyBusy $false
     }
 })
+Set-LazyTileBackground
+$window.Add_Loaded({
+    try { Start-LazyPreferredDeviceLists }
+    catch { $ui.Status.Text = "OU refresh failed: $($_.Exception.Message)" }
+})
 $window.Add_Closing({
     param($sender, $eventArgs)
     if ($state.Work) {
         $eventArgs.Cancel = $true
         $ui.Status.Text = 'An operation is running. Wait for it to finish before closing the tool.'
     }
+})
+$window.Add_Closed({
+    foreach ($view in $views.Values) { $nameDescriptor.RemoveValueChanged($view.Ui.SingleName, $view.NameChanged) }
 })
 $timer.Start()
 try { [void]$window.ShowDialog() } finally { $timer.Stop() }
