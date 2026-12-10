@@ -6,7 +6,7 @@
     Configuration. OU preferences and settings are saved beside this script.
     Select a domain, OU or container to inventory all descendant computer objects,
     including workstations and disabled accounts. Reuses Get-EnvironmentHealth.ps1
-    without an XML configuration. Domain-wide checks retain their original scope.
+    without the collector's report XML. Domain-wide checks retain their original scope.
     Requires Windows, Windows PowerShell 5.1, STA and the ActiveDirectory RSAT module.
 .EXAMPLE
     powershell.exe -NoProfile -STA -File .\LazySecurityAdminTool.ps1

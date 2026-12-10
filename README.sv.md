@@ -10,7 +10,7 @@ En samling skript för administration av Active Directory och Windows. Den här 
 |---|---|
 | [`Get-EnvironmentHealth.ps1`](Get-EnvironmentHealth.ps1) | Samlar in en skrivskyddad hälsorapport för AD, servrar och Configuration Manager. |
 | [`New-EnvironmentHealthDashboard.ps1`](New-EnvironmentHealthDashboard.ps1) | Visar rapporten som en fristående HTML-instrumentpanel. |
-| [`LazySecurityAdminTool.ps1`](LazySecurityAdminTool.ps1) | WPF-instrumentpanel med tiles per domänkontrollant, AD-avgränsade enhetstiles och status för en enskild enhet med loggvisare för CM- och programvaruloggar, utan XML-konfiguration. |
+| [`LazySecurityAdminTool.ps1`](LazySecurityAdminTool.ps1) | WPF med DC-tiles, enhetshälsa, separata Server-/Client-flikar och loggar samt sparade OU-val och inställningar. |
 | [`Set-EnvironmentHealthLogo.ps1`](Set-EnvironmentHealthLogo.ps1) | Krypterar en PNG-logotyp och lagrar den i XML-konfigurationen. |
 
 ## LazySecurityAdminTool (WPF)

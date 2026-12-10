@@ -10,7 +10,7 @@ Collection of scripts for Active Directory and Windows administration.
 |---|---|---|
 | [`Get-EnvironmentHealth.ps1`](Get-EnvironmentHealth.ps1) | [Collect an environment health report](#get-environmenthealthps1) | Orchestrates focused, read-only AD, server and Configuration Manager checks. |
 | [`New-EnvironmentHealthDashboard.ps1`](New-EnvironmentHealthDashboard.ps1) | [Render the health report as an HTML dashboard](#new-environmenthealthdashboardps1) | Turns `Get-EnvironmentHealth.ps1` results into an offline, dark-themed dashboard. |
-| [`LazySecurityAdminTool.ps1`](LazySecurityAdminTool.ps1) | [Browse AD in a native WPF dashboard](#lazysecurityadmintoolps1) | Domain-controller tiles, AD-scoped multi-device health tiles and single-device status with a CM/software log viewer, without XML configuration. |
+| [`LazySecurityAdminTool.ps1`](LazySecurityAdminTool.ps1) | [Browse AD in a native WPF dashboard](#lazysecurityadmintoolps1) | DC tiles, multi-device health, separate Server/Client status and logs, with saved OU preferences and settings. |
 | [`Set-EnvironmentHealthLogo.ps1`](Set-EnvironmentHealthLogo.ps1) | [XML configuration and logo](#xml-configuration-and-logo) | Encrypt a PNG into the optional XML configuration. |
 
 ## Scripts
