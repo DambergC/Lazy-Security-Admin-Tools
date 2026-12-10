@@ -111,9 +111,9 @@ var GROUPS = [
   ['Certificates', /certificate/i],
   ['gMSA', /gmsa/i],
   ['Backups', /(backup|restore)/i],
-  ['Server operations', /(server operations|server security|windows update|critical windows services|event log|event forwarding|disk capacity trend)/i],
+  ['Server operations', /(server operations|server security|windows update|installed update|critical windows services|event log|event forwarding|disk capacity trend)/i],
   ['Configuration Manager', /(sccm|configuration manager)/i],
-  ['Servers', /(disk space|last reboot|inventory)/i]
+  ['Servers', /(disk space|last reboot|inventory|online)/i]
 ];
 function groupOf(c){ for (var i=0;i<GROUPS.length;i++) if (GROUPS[i][1].test(c)) return GROUPS[i][0]; return 'Other'; }
 var order = {Critical:0, Warning:1, Info:2, Good:3};

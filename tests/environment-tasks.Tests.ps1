@@ -16,7 +16,7 @@ $ErrorActionPreference = 'Stop'
         if (@($results | Where-Object { $_.Check -like 'Server security - *' }).Count) { throw 'Optional server security checks must be disabled by default.' }
         $duplicates = @($results | Group-Object Check, Target | Where-Object Count -gt 1)
         if ($duplicates.Count) { throw "Duplicate check results: $($duplicates.Name -join '; ')" }
-        foreach ($check in @('Certificates', 'Certificate trust and revocation', 'Last reboot', 'Disk space', 'Pending Windows updates', 'Local Administrators membership')) {
+        foreach ($check in @('Certificates', 'Certificate trust and revocation', 'Last reboot', 'Installed updates', 'Disk space', 'Pending Windows updates', 'Local Administrators membership')) {
             foreach ($server in @('srv01', 'srv02')) {
                 if (@($results | Where-Object { $_.Check -eq $check -and $_.Target -eq $server }).Count -ne 1) { throw "Missing $check for $server." }
             }

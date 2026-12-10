@@ -38,6 +38,8 @@ param(
     [int] $TimeOffsetMinutes = 5,
     [ValidateRange(1, 99)]
     [int] $DiskFreePercent = 20,
+    [ValidateRange(1, 3650)]
+    [int] $InstalledUpdateMaxAgeDays = 45,
     [ValidateRange(1, 100)]
     [int] $EventLogMaxPercent = 90,
     [string[]] $CriticalServices = @('EventLog', 'LanmanServer', 'W32Time', 'Winmgmt', 'WinRM'),
@@ -122,6 +124,7 @@ $checkFiles = @(
     'Get-CertificateHealth.ps1',
     'Get-DiskSpaceHealth.ps1',
     'Get-ServerRebootHealth.ps1',
+    'Get-InstalledUpdateHealth.ps1',
     'Get-DirectoryHealth.ps1',
     'Get-PrivilegedExposureHealth.ps1',
     'Get-ServerOperationsHealth.ps1',
@@ -171,6 +174,7 @@ foreach ($name in (Get-TaskTargets $Servers)) {
     $target = if ($name) { $name } else { '-' }
     $tasks.Add((New-HealthTask 'Certificates' $target 'Get-CertificateHealth' @{ Servers = $server; domain = $domain; CertificateDays = $CertificateDays; now = $now; RevocationMode = $CertificateRevocationMode; Scope = 'Server' }))
     $tasks.Add((New-HealthTask 'Last reboot' $target 'Get-ServerRebootHealth' @{ Servers = $server }))
+    $tasks.Add((New-HealthTask 'Installed updates' $target 'Get-InstalledUpdateHealth' @{ Servers = $server; InstalledUpdateMaxAgeDays = $InstalledUpdateMaxAgeDays; now = $now }))
     $tasks.Add((New-HealthTask 'Server operations' $target 'Get-ServerOperationsHealth' @{ Servers = $server; CriticalServices = $CriticalServices; EventCollectors = @(); EventLogMaxPercent = $EventLogMaxPercent; Scope = 'Server' }))
     if ($ServerSecurityChecks) {
         $tasks.Add((New-HealthTask 'Server security' $target 'Get-ServerSecurityHealth' @{ Servers = $server }))
