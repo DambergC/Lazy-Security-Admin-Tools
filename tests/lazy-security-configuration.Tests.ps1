@@ -177,6 +177,14 @@ try {
     $views.Server.Ui.SingleName.Text = 'different-server'
     if ($views.Server.Single.Count -or $views.Client.Single.Count -ne 1) { throw 'Name edits must clear only their own stale results.' }
     if ($views.Server.Ui.TileScroll.Background.Color.ToString() -ne '#FFEDE9FE') { throw 'Purple tile background was not applied.' }
+    function Start-LazyPreferredDeviceLists { $script:refreshed = $true }
+    $ui.ConfigColor.Text = '#DDD6FE'
+    $ui.ConfigTimeout.Text = '2400'
+    $ui.ConfigSave.RaiseEvent((New-Object Windows.RoutedEventArgs ([Windows.Controls.Primitives.ButtonBase]::ClickEvent)))
+    $saved = Read-LazySecuritySettings $settingsPath
+    if (-not $script:refreshed -or $saved.TileBackground -ne '#DDD6FE' -or $saved.OnlineTimeoutMs -ne 2400) {
+        throw 'The Configuration save button must persist values and refresh the OU lists.'
+    }
 } finally {
     $timer.Stop()
     $window.Close()

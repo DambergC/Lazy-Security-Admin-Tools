@@ -788,6 +788,7 @@ $ui.LoadDcs.Add_Click({
         } -Arguments @($helper, (Join-Path $PSScriptRoot 'checks'))
     } catch { $ui.Status.Text = "Domain controller checks failed: $($_.Exception.Message)" }
 })
+$nameDescriptor = [ComponentModel.DependencyPropertyDescriptor]::FromProperty([Windows.Controls.ComboBox]::TextProperty, [Windows.Controls.ComboBox])
 foreach ($view in $views.Values) {
     foreach ($control in $view.Ui.Values) { $control.Tag = $view }
     $view.Ui.SingleRun.Add_Click({
@@ -815,11 +816,12 @@ foreach ($view in $views.Values) {
             $button.RaiseEvent((New-Object Windows.RoutedEventArgs ([Windows.Controls.Primitives.ButtonBase]::ClickEvent)))
         }
     })
-    $view.Ui.SingleName.AddHandler([Windows.Controls.Primitives.TextBoxBase]::TextChangedEvent, [Windows.Controls.TextChangedEventHandler]{
+    $view.NameChanged = [EventHandler]{
         param($sender, $eventArgs)
         $view = $sender.Tag
         if (-not $view.UpdatingNames -and $view.Target -ne $view.Ui.SingleName.Text) { Reset-LazyDeviceView $view }
-    })
+    }
+    $nameDescriptor.AddValueChanged($view.Ui.SingleName, $view.NameChanged)
     $view.Ui.Refresh.Add_Click({
         try { Start-LazyPreferredDeviceLists }
         catch { $ui.Status.Text = "OU refresh failed: $($_.Exception.Message)" }
@@ -1025,6 +1027,9 @@ $window.Add_Closing({
         $eventArgs.Cancel = $true
         $ui.Status.Text = 'An operation is running. Wait for it to finish before closing the tool.'
     }
+})
+$window.Add_Closed({
+    foreach ($view in $views.Values) { $nameDescriptor.RemoveValueChanged($view.Ui.SingleName, $view.NameChanged) }
 })
 $timer.Start()
 try { [void]$window.ShowDialog() } finally { $timer.Stop() }
