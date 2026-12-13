@@ -569,6 +569,7 @@ function Get-LazySingleDeviceStatus {
                         [pscustomobject]@{
                             Name = $_.DisplayName; Version = $_.DisplayVersion; Publisher = $_.Publisher; InstallDate = $_.InstallDate
                             Architecture = $(if ($_.PSPath -match 'WOW6432Node') { 'x86' } else { 'x64' })
+                            ProductCode = $(if ($_.WindowsInstaller -eq 1 -and $_.PSChildName -match '^\{[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\}$') { $_.PSChildName } else { '' })
                         }
                     })
             } catch { $out.AppsError = $_.Exception.Message }
@@ -660,7 +661,7 @@ function Get-LazySingleDeviceStatus {
     if (-not $remote) { Add-SingleResult 'Installed applications' 'Error' $remoteError }
     elseif ($remote.AppsError) { Add-SingleResult 'Installed applications' 'Error' $remote.AppsError }
     else {
-        $apps = @($remote.Apps | Sort-Object Name, Version | Select-Object Name, Version, Publisher, InstallDate, Architecture)
+        $apps = @($remote.Apps | Sort-Object Name, Version | Select-Object Name, Version, Publisher, InstallDate, Architecture, ProductCode)
         Add-SingleResult 'Installed applications' 'OK' "$($apps.Count) machine-wide application(s) from the registry uninstall keys (per-user and Store apps are not included)." $apps
     }
     $results.ToArray()

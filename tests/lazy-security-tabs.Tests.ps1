@@ -151,7 +151,7 @@ function Get-DirectoryHealth {
     )
     $script:remote = [pscustomobject]@{
         UBR = 3194; DisplayVersion = '24H2'; RebootReasons = @(); Pending = @()
-        Apps = @([pscustomobject]@{ Name = 'Zeta'; Version = '1'; Publisher = 'Z'; InstallDate = '20260101'; Architecture = 'x64' }, [pscustomobject]@{ Name = 'Alpha'; Version = '2'; Publisher = 'A'; InstallDate = $null; Architecture = 'x86' })
+        Apps = @([pscustomobject]@{ Name = 'Zeta'; Version = '1'; Publisher = 'Z'; InstallDate = '20260101'; Architecture = 'x64' }, [pscustomobject]@{ Name = 'Alpha'; Version = '2'; Publisher = 'A'; InstallDate = $null; Architecture = 'x86'; ProductCode = '{12345678-1234-1234-1234-123456789012}' })
     }
     $ok = @(Get-LazySingleDeviceStatus -ComputerName 'pc01' -ReachabilityCommand 'Test-SingleOnline' -Now $now)
     if ($script:securityCalls -ne 1 -or @($ok | Where-Object Check -eq 'Security - Attack surface reduction').Count -ne 1) {
@@ -169,6 +169,7 @@ function Get-DirectoryHealth {
     if ($byCheck['Reboot time'].Detail -notmatch 'Last boot 2026-03-08 12:00 UTC; uptime 2 days' -or $byCheck['Reboot time'].Data[0].PendingReboot) { throw "Reboot time detail is wrong: $($byCheck['Reboot time'].Detail)" }
     if ($byCheck['Windows update'].Detail -notmatch '0 pending update' -or $byCheck['Windows update'].Detail -notmatch 'latest installed KB2' -or $byCheck['Windows update'].Data[0].KB -ne 'KB2') { throw "Windows update detail is wrong: $($byCheck['Windows update'].Detail)" }
     if ($byCheck['Installed applications'].Data[0].Name -ne 'Alpha' -or $byCheck['Installed applications'].Detail -notmatch '^2 ') { throw 'Applications must be sorted and counted.' }
+    if ($byCheck['Installed applications'].Data[0].ProductCode -ne '{12345678-1234-1234-1234-123456789012}') { throw 'MSI identity must survive inventory sorting.' }
 
     $script:boot = [datetime]'2026-01-01T00:00:00Z'
     $script:hotfixes = @([pscustomobject]@{ HotFixID = 'KB1'; Description = 'Update'; InstalledOn = [datetime]'2026-01-01' })
