@@ -56,6 +56,7 @@ function Get-DirectoryHealth {
     foreach ($good in @('pc01', 'PC-01.corp.example.com')) { if (-not (Test-LazyComputerName $good)) { throw "'$good' must be accepted." } }
     if ((Get-LazyDeviceLogFolder -ComputerName 'pc01' -Kind CM) -ne '\\pc01\C$\Windows\CCM\Logs') { throw 'CM log folder is wrong.' }
     if ((Get-LazyDeviceLogFolder -ComputerName 'pc01' -Kind Software) -ne '\\pc01\C$\Windows\Logs\Software') { throw 'Software log folder is wrong.' }
+    if ((Get-LazyDeviceLogFolder -ComputerName 'pc01' -Kind Windows) -ne '\\pc01\C$\Windows\Logs') { throw 'Windows log folder is wrong.' }
     $rejected = $false
     try { Get-LazyDeviceLogFolder -ComputerName 'pc01\c$\x' -Kind CM | Out-Null } catch { $rejected = $true }
     if (-not $rejected) { throw 'Log folder must reject path injection.' }
@@ -90,6 +91,10 @@ function Get-DirectoryHealth {
         (Get-Item (Join-Path $logFolder 'old.lo_')).LastWriteTime = (Get-Date).AddDays(-1)
         $files = @(Get-LazyLogFiles -Path $logFolder)
         if ($files.Count -ne 2 -or $files[0].Name -ne 'app.log' -or $files[1].Name -ne 'old.lo_' -or $files[0].SizeKB -lt 1) { throw 'Log files must be filtered and sorted newest first.' }
+        $nested = Join-Path $logFolder 'nested'
+        New-Item -ItemType Directory -Path $nested | Out-Null
+        Set-Content -Path (Join-Path $nested 'nested.log') -Value 'x'
+        if (@(Get-LazyLogFiles -Path $logFolder).Count -ne 2 -or @(Get-LazyLogFiles -Path $logFolder -Recurse).Count -ne 3) { throw 'Only recursive log listings should include nested files.' }
         $missing = $false
         try { Get-LazyLogFiles -Path (Join-Path $logFolder 'none') | Out-Null } catch { $missing = $_.Exception.Message -match 'not found' }
         if (-not $missing) { throw 'Missing log folders must report a clear error.' }
@@ -129,6 +134,11 @@ function Get-DirectoryHealth {
     $script:securityCalls = 0
     $offline = @(Get-LazySingleDeviceStatus -ComputerName 'pc01' -ReachabilityCommand 'Test-SingleOffline' -Now $now)
     if ($offline.Count -ne 1 -or $offline[0].Status -ne 'Error' -or $offline[0].Detail -notmatch 'skipped' -or $script:cimCalls -or $script:securityCalls) { throw 'Offline devices must skip all checks, including security collection.' }
+    foreach ($limit in @(0, 65)) {
+        $rejectedLimit = $false
+        try { Get-LazySingleDeviceStatus -ComputerName 'pc01' -ReachabilityCommand 'Test-SingleOffline' -ThrottleLimit $limit | Out-Null } catch { $rejectedLimit = $true }
+        if (-not $rejectedLimit) { throw "Throttle limit $limit must be rejected." }
+    }
     $rejected = $false
     try { Get-LazySingleDeviceStatus -ComputerName 'pc01;calc' -ReachabilityCommand 'Test-SingleOnline' | Out-Null } catch { $rejected = $true }
     if (-not $rejected) { throw 'Invalid names must be rejected.' }
@@ -147,6 +157,8 @@ function Get-DirectoryHealth {
     if ($script:securityCalls -ne 1 -or @($ok | Where-Object Check -eq 'Security - Attack surface reduction').Count -ne 1) {
         throw 'An online single-target scan must include exactly one upstream security collection.'
     }
+    $firstChecks = @($ok | Select-Object -First 6 -ExpandProperty Check) -join ','
+    if ($firstChecks -ne 'Device online check,OS version,Device model,Reboot time,Windows update,Installed applications' -or $ok[6].Check -notlike 'Security - *') { throw 'Single-device result order changed.' }
     $byCheck = @{}; foreach ($row in $ok) { $byCheck[$row.Check] = $row }
     foreach ($check in @('Device online check', 'OS version', 'Device model', 'Reboot time', 'Windows update', 'Installed applications')) {
         if (-not $byCheck.ContainsKey($check)) { throw "Missing check $check." }
@@ -182,6 +194,36 @@ function Get-DirectoryHealth {
     $script:cimFails = @('Win32_OperatingSystem')
     $noCim = @(Get-LazySingleDeviceStatus -ComputerName 'pc01' -ReachabilityCommand 'Test-SingleOnline' -Now $now)
     if (($noCim | Where-Object Check -eq 'OS version').Status -ne 'Error' -or ($noCim | Where-Object Check -eq 'Reboot time').Detail -notmatch 'denied') { throw 'CIM failures must be reported.' }
+
+    # Pool workers overlap, remain bounded, and isolate failures.
+    $state = @{ Sync = New-Object object; Gate = New-Object System.Threading.ManualResetEvent($false); Active = 0; Peak = 0 }
+    try {
+        $work = {
+            param($State, $Value)
+            [System.Threading.Monitor]::Enter($State.Sync)
+            try {
+                $State.Active++
+                if ($State.Active -gt $State.Peak) { $State.Peak = $State.Active }
+                if ($State.Active -ge 2) { [void]$State.Gate.Set() }
+            } finally { [System.Threading.Monitor]::Exit($State.Sync) }
+            try {
+                if (-not $State.Gate.WaitOne(15000)) { throw 'Checks did not overlap.' }
+                Start-Sleep -Milliseconds 100
+                if ($Value -eq 2) { throw 'Expected check failure.' }
+                $Value
+            } finally {
+                [System.Threading.Monitor]::Enter($State.Sync)
+                try { $State.Active-- } finally { [System.Threading.Monitor]::Exit($State.Sync) }
+            }
+        }
+        $checks = @(1..4 | ForEach-Object { [pscustomobject]@{ Name = "check$_"; Script = $work; Arguments = @($state, $_) } })
+        $parallel = Invoke-LazySingleDeviceChecks -Checks $checks -ThrottleLimit 2
+        if ($state.Peak -ne 2 -or $state.Active -ne 0) { throw "Expected peak concurrency 2, got $($state.Peak)." }
+        if ($parallel.check1.Data[0] -ne 1 -or $parallel.check4.Data[0] -ne 4 -or $parallel.check2.Error -ne 'Expected check failure.') { throw 'Parallel results or isolated failure are wrong.' }
+        $state.Peak = 0
+        $serialPool = Invoke-LazySingleDeviceChecks -Checks $checks -ThrottleLimit 1
+        if ($state.Peak -ne 1 -or $state.Active -ne 0 -or $serialPool.check4.Data[0] -ne 4) { throw 'A throttle limit of 1 must run one check at a time.' }
+    } finally { $state.Gate.Dispose() }
 
     'LazySecurityAdminTool tab tests passed.'
 }

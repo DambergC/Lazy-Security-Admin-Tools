@@ -10,6 +10,7 @@ function New-LazySecuritySettings {
         UnselectedButtonColor = '#e5e9f0'
         CompanyName = ''
         OnlineTimeoutMs = 1500
+        DeviceThrottleLimit = 8
         HealthOptions = @{}
     }
 }
@@ -17,7 +18,7 @@ function New-LazySecuritySettings {
 function Test-LazySecuritySettings {
     param([Parameter(Mandatory)][hashtable] $Settings)
 
-    foreach ($key in @('Version','ServerOU','ClientOU','TileBackground','SelectedButtonColor','UnselectedButtonColor','CompanyName','OnlineTimeoutMs','HealthOptions')) {
+    foreach ($key in @('Version','ServerOU','ClientOU','TileBackground','SelectedButtonColor','UnselectedButtonColor','CompanyName','OnlineTimeoutMs','DeviceThrottleLimit','HealthOptions')) {
         if (-not $Settings.ContainsKey($key)) { throw "Settings are missing '$key'." }
     }
     if ($Settings.Version -ne 1) { throw 'Unsupported settings version.' }
@@ -37,6 +38,10 @@ function Test-LazySecuritySettings {
     if (-not [int]::TryParse([string]$Settings.OnlineTimeoutMs, [ref]$timeout) -or $timeout -lt 100 -or $timeout -gt 60000) {
         throw 'Online timeout must be between 100 and 60000 ms.'
     }
+    $limit = 0
+    if (-not [int]::TryParse([string]$Settings.DeviceThrottleLimit, [ref]$limit) -or $limit -lt 1 -or $limit -gt 64) {
+        throw 'Device check concurrency must be between 1 and 64.'
+    }
     if ($Settings.HealthOptions -isnot [hashtable]) { throw 'HealthOptions must be a hashtable.' }
     foreach ($key in @('ConfigPath','Servers','DomainControllers')) {
         if ($Settings.HealthOptions.ContainsKey($key)) { throw "HealthOptions cannot override $key." }
@@ -50,7 +55,7 @@ function Read-LazySecuritySettings {
     $settings = Import-Clixml -LiteralPath $Path -ErrorAction Stop
     if ($settings -isnot [hashtable]) { throw 'Invalid LazySecurityAdminTool settings file.' }
     $defaults = New-LazySecuritySettings
-    foreach ($key in @('SelectedButtonColor','UnselectedButtonColor','CompanyName')) {
+    foreach ($key in @('SelectedButtonColor','UnselectedButtonColor','CompanyName','DeviceThrottleLimit')) {
         if (-not $settings.ContainsKey($key)) { $settings[$key] = $defaults[$key] }
     }
     Test-LazySecuritySettings $settings
@@ -341,15 +346,19 @@ function Test-LazyComputerName {
 }
 
 function Get-LazyDeviceLogFolder {
-    param([Parameter(Mandatory)][string] $ComputerName, [ValidateSet('CM', 'Software')] [string] $Kind)
+    param([Parameter(Mandatory)][string] $ComputerName, [ValidateSet('CM', 'Software', 'Windows')] [string] $Kind)
     if (-not (Test-LazyComputerName $ComputerName)) { throw "Invalid computer name: $ComputerName" }
-    if ($Kind -eq 'CM') { "\\$ComputerName\C$\Windows\CCM\Logs" } else { "\\$ComputerName\C$\Windows\Logs\Software" }
+    switch ($Kind) {
+        'CM' { "\\$ComputerName\C$\Windows\CCM\Logs" }
+        'Software' { "\\$ComputerName\C$\Windows\Logs\Software" }
+        'Windows' { "\\$ComputerName\C$\Windows\Logs" }
+    }
 }
 
 function Get-LazyLogFiles {
-    param([Parameter(Mandatory)][string] $Path)
+    param([Parameter(Mandatory)][string] $Path, [switch] $Recurse)
     if (-not (Test-Path -LiteralPath $Path -PathType Container)) { throw "Log folder not found or not accessible: $Path" }
-    Get-ChildItem -LiteralPath $Path -File -ErrorAction Stop |
+    Get-ChildItem -LiteralPath $Path -File -Recurse:$Recurse -ErrorAction Stop |
         Where-Object { $_.Extension -in @('.log', '.lo_', '.txt') } |
         Sort-Object LastWriteTime -Descending |
         Select-Object Name, FullName,
@@ -441,6 +450,63 @@ function ConvertTo-LazyDataTable {
     , $table
 }
 
+function Invoke-LazySingleDeviceChecks {
+    param(
+        [object[]] $Checks,
+        [ValidateRange(1, 64)] [int] $ThrottleLimit = 8,
+        [switch] $Sequential
+    )
+
+    $collected = @{}
+    if ($Sequential) {
+        foreach ($check in $Checks) {
+            try {
+                $arguments = $check.Arguments
+                $data = @(& $check.Script @arguments)
+                $collected[$check.Name] = [pscustomobject]@{ Data = $data; Error = $null }
+            } catch {
+                $collected[$check.Name] = [pscustomobject]@{ Data = @(); Error = $_.Exception.Message }
+            }
+        }
+        return $collected
+    }
+
+    $pool = [runspacefactory]::CreateRunspacePool(1, $ThrottleLimit)
+    $workers = New-Object 'System.Collections.Generic.List[object]'
+    try {
+        $pool.Open()
+        foreach ($check in $Checks) {
+            $worker = [powershell]::Create()
+            $worker.RunspacePool = $pool
+            [void]$worker.AddScript(({
+                param($Code, $Arguments)
+                try {
+                    $data = @(& ([scriptblock]::Create($Code)) @Arguments)
+                    [pscustomobject]@{ Data = $data; Error = $null }
+                } catch {
+                    [pscustomobject]@{ Data = @(); Error = $_.Exception.Message }
+                }
+            }).ToString()).AddArgument($check.Script.ToString()).AddArgument($check.Arguments)
+            $entry = [pscustomobject]@{ Name = $check.Name; Worker = $worker; Handle = $null }
+            $workers.Add($entry)
+            $entry.Handle = $worker.BeginInvoke()
+        }
+        foreach ($entry in $workers) {
+            try {
+                $out = @($entry.Worker.EndInvoke($entry.Handle))
+                if ($out.Count -ne 1) { throw 'Check returned an invalid response.' }
+                $collected[$entry.Name] = $out[0]
+            } catch {
+                $collected[$entry.Name] = [pscustomobject]@{ Data = @(); Error = $_.Exception.Message }
+            }
+        }
+        return $collected
+    } finally {
+        foreach ($entry in $workers) { $entry.Worker.Dispose() }
+        $pool.Dispose()
+    }
+}
+
 function Get-LazySingleDeviceStatus {
     param(
         [Parameter(Mandatory)][string] $ComputerName,
@@ -448,7 +514,8 @@ function Get-LazySingleDeviceStatus {
         [ValidateRange(1, 3650)] [int] $RebootMaxAgeDays = 30,
         [ValidateRange(1, 3650)] [int] $InstalledUpdateMaxAgeDays = 45,
         [ValidateRange(100, 60000)] [int] $OnlineTimeoutMs = 1500,
-        [string] $ReachabilityCommand = 'Test-LazySecurityDeviceOnline'
+        [string] $ReachabilityCommand = 'Test-LazySecurityDeviceOnline',
+        [ValidateRange(1, 64)] [int] $ThrottleLimit = 8
     )
 
     if (-not (Test-LazyComputerName $ComputerName)) { throw "Invalid computer name: $ComputerName" }
@@ -462,13 +529,31 @@ function Get-LazySingleDeviceStatus {
     }
     Add-SingleResult 'Device online check' 'OK' $probe.Detail @($probe)
 
-    $os = $null
-    try {
-        $os = Get-CimInstance -ComputerName $ComputerName -ClassName Win32_OperatingSystem -ErrorAction Stop
-    } catch { $osError = $_.Exception.Message }
-
-    $remote = $null
-    try {
+    # Caller-provided command replacements live in this runspace and cannot be used in a pool.
+    $cimCommand = Get-Command Get-CimInstance -ErrorAction SilentlyContinue
+    $invokeCommand = Get-Command Invoke-Command -ErrorAction SilentlyContinue
+    $securityCommand = Get-Command Get-LazyDeviceSecurityHealth -ErrorAction SilentlyContinue
+    $sequential = -not $cimCommand -or $cimCommand.CommandType -ne 'Cmdlet' -or
+        -not $invokeCommand -or $invokeCommand.CommandType -ne 'Cmdlet' -or
+        -not $securityCommand -or $securityCommand.ScriptBlock.File -ne (Join-Path $PSScriptRoot 'Get-DeviceSecurityHealth.ps1')
+    $checks = @(
+        [pscustomobject]@{ Name = 'OS'; Arguments = @($ComputerName); Script = {
+            param($ComputerName)
+            Get-CimInstance -ComputerName $ComputerName -ClassName Win32_OperatingSystem -ErrorAction Stop
+        } }
+        [pscustomobject]@{ Name = 'Model'; Arguments = @($ComputerName); Script = {
+            param($ComputerName)
+            $system = Get-CimInstance -ComputerName $ComputerName -ClassName Win32_ComputerSystem -ErrorAction Stop
+            $bios = $null
+            try { $bios = Get-CimInstance -ComputerName $ComputerName -ClassName Win32_BIOS -ErrorAction Stop } catch { }
+            [pscustomobject]@{ System = $system; BIOS = $bios }
+        } }
+        [pscustomobject]@{ Name = 'Installed'; Arguments = @($ComputerName); Script = {
+            param($ComputerName)
+            Get-CimInstance -ComputerName $ComputerName -ClassName Win32_QuickFixEngineering -ErrorAction Stop
+        } }
+        [pscustomobject]@{ Name = 'Remote'; Arguments = @($ComputerName); Script = {
+        param($ComputerName)
         $remote = Invoke-Command -ComputerName $ComputerName -ErrorAction Stop -ScriptBlock {
             $out = @{}
             try {
@@ -508,7 +593,19 @@ function Get-LazySingleDeviceStatus {
             } catch { $out.PendingError = $_.Exception.Message }
             [pscustomobject]$out
         }
-    } catch { $remoteError = $_.Exception.Message }
+        $remote
+        } }
+        [pscustomobject]@{ Name = 'Security'; Arguments = @($ComputerName, (Join-Path $PSScriptRoot 'Get-LazySecurityDashboard.ps1'), (-not $sequential)); Script = {
+            param($ComputerName, $DashboardPath, $Initialize)
+            if ($Initialize) { . $DashboardPath }
+            Get-LazyDeviceSecurityHealth -ComputerName $ComputerName
+        } }
+    )
+    $collected = Invoke-LazySingleDeviceChecks -Checks $checks -ThrottleLimit $ThrottleLimit -Sequential:$sequential
+    $os = $collected.OS.Data | ForEach-Object { $_ }
+    $osError = $collected.OS.Error
+    $remote = $collected.Remote.Data | ForEach-Object { $_ }
+    $remoteError = $collected.Remote.Error
 
     if ($os) {
         $build = if ($null -ne $remote.UBR) { '{0}.{1}' -f $os.BuildNumber, $remote.UBR } else { [string]$os.BuildNumber }
@@ -518,15 +615,16 @@ function Get-LazySingleDeviceStatus {
         })
     } else { Add-SingleResult 'OS version' 'Error' $osError }
 
-    try {
-        $system = Get-CimInstance -ComputerName $ComputerName -ClassName Win32_ComputerSystem -ErrorAction Stop
-        $bios = $null
-        try { $bios = Get-CimInstance -ComputerName $ComputerName -ClassName Win32_BIOS -ErrorAction Stop } catch { }
-        Add-SingleResult 'Device model' 'OK' ('{0} {1}' -f $system.Manufacturer, $system.Model) @([pscustomobject]@{
-            Manufacturer = $system.Manufacturer; Model = $system.Model; SerialNumber = $bios.SerialNumber; BIOSVersion = $bios.SMBIOSBIOSVersion
-            MemoryGB = $(if ($system.TotalPhysicalMemory) { [math]::Round($system.TotalPhysicalMemory / 1GB, 1) }); Domain = $system.Domain
-        })
-    } catch { Add-SingleResult 'Device model' 'Error' $_.Exception.Message }
+    if (-not $collected.Model.Error) {
+        try {
+            $system = $collected.Model.Data[0].System
+            $bios = $collected.Model.Data[0].BIOS
+            Add-SingleResult 'Device model' 'OK' ('{0} {1}' -f $system.Manufacturer, $system.Model) @([pscustomobject]@{
+                Manufacturer = $system.Manufacturer; Model = $system.Model; SerialNumber = $bios.SerialNumber; BIOSVersion = $bios.SMBIOSBIOSVersion
+                MemoryGB = $(if ($system.TotalPhysicalMemory) { [math]::Round($system.TotalPhysicalMemory / 1GB, 1) }); Domain = $system.Domain
+            })
+        } catch { Add-SingleResult 'Device model' 'Error' $_.Exception.Message }
+    } else { Add-SingleResult 'Device model' 'Error' $collected.Model.Error }
 
     if ($os -and $os.LastBootUpTime) {
         $uptime = [math]::Round(($Now - $os.LastBootUpTime).TotalDays, 1)
@@ -539,12 +637,15 @@ function Get-LazySingleDeviceStatus {
     } else { Add-SingleResult 'Reboot time' 'Error' $(if ($osError) { $osError } else { 'LastBootUpTime was not returned.' }) }
 
     $installed = @()
-    try {
-        $installed = @(Get-CimInstance -ComputerName $ComputerName -ClassName Win32_QuickFixEngineering -ErrorAction Stop | ForEach-Object {
-            $date = ConvertFrom-InstalledUpdateDate $_.InstalledOn
-            [pscustomobject]@{ Title = $_.Description; KB = $_.HotFixID; State = 'Installed'; Date = Format-HealthDate $date; SortDate = $date }
-        } | Sort-Object @{ Expression = { if ($_.SortDate) { $_.SortDate } else { [datetime]::MinValue } }; Descending = $true })
-    } catch { $installedError = $_.Exception.Message }
+    $installedError = $collected.Installed.Error
+    if (-not $installedError) {
+        try {
+            $installed = @($collected.Installed.Data | ForEach-Object {
+                $date = ConvertFrom-InstalledUpdateDate $_.InstalledOn
+                [pscustomobject]@{ Title = $_.Description; KB = $_.HotFixID; State = 'Installed'; Date = Format-HealthDate $date; SortDate = $date }
+            } | Sort-Object @{ Expression = { if ($_.SortDate) { $_.SortDate } else { [datetime]::MinValue } }; Descending = $true })
+        } catch { $installedError = $_.Exception.Message }
+    }
     $pendingUpdates = @($remote.Pending | Where-Object { $_ } | ForEach-Object { [pscustomobject]@{ Title = $_.Title; KB = $_.KB; State = $(if ($_.Downloaded) { 'Pending (downloaded)' } else { 'Pending' }); Date = $null } })
     $pendingError = if (-not $remote) { $remoteError } else { $remote.PendingError }
     $latest = @($installed | Where-Object SortDate)[0]
@@ -563,5 +664,10 @@ function Get-LazySingleDeviceStatus {
         Add-SingleResult 'Installed applications' 'OK' "$($apps.Count) machine-wide application(s) from the registry uninstall keys (per-user and Store apps are not included)." $apps
     }
     $results.ToArray()
-    Get-LazyDeviceSecurityHealth -ComputerName $ComputerName
+    if ($collected.Security.Error) {
+        [pscustomobject]@{
+            Check = 'Security - Collection coverage'; Target = $ComputerName; Status = 'Error'
+            Detail = "Security collection failed: $($collected.Security.Error)"; Data = @()
+        }
+    } else { $collected.Security.Data }
 }

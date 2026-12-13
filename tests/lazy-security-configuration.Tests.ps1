@@ -13,6 +13,7 @@ $ErrorActionPreference = 'Stop'
         $settings.ServerOU = 'OU=Servers & Infrastructure,DC=example,DC=com'
         $settings.ClientOU = 'OU=Clients,DC=example,DC=com'
         $settings.OnlineTimeoutMs = 2200
+        $settings.DeviceThrottleLimit = 3
         $settings.SelectedButtonColor = '#123456'
         $settings.UnselectedButtonColor = '#abcdef'
         $settings.CompanyName = 'Hogwart & Co'
@@ -20,16 +21,16 @@ $ErrorActionPreference = 'Stop'
         Save-LazySecuritySettings -Path $path -Settings $settings
         $restored = Read-LazySecuritySettings $path
         if ($restored.ServerOU -ne $settings.ServerOU -or $restored.ClientOU -ne $settings.ClientOU -or
-            $restored.OnlineTimeoutMs -ne 2200 -or -not $restored.HealthOptions.ServerSecurityChecks -or
+            $restored.OnlineTimeoutMs -ne 2200 -or $restored.DeviceThrottleLimit -ne 3 -or -not $restored.HealthOptions.ServerSecurityChecks -or
             $restored.HealthOptions.LogServers.Count -ne 2 -or $restored.HealthOptions.LogServers[1] -ne 'dc2' -or
             $restored.SelectedButtonColor -ne '#123456' -or $restored.UnselectedButtonColor -ne '#abcdef' -or $restored.CompanyName -ne 'Hogwart & Co') {
             throw 'OU preferences and launch settings must round-trip through XML, including special characters and arrays.'
         }
         $legacy = $settings.Clone()
-        foreach ($key in @('SelectedButtonColor','UnselectedButtonColor','CompanyName')) { $legacy.Remove($key) }
+        foreach ($key in @('SelectedButtonColor','UnselectedButtonColor','CompanyName','DeviceThrottleLimit')) { $legacy.Remove($key) }
         $legacy | Export-Clixml -LiteralPath $path
         $migrated = Read-LazySecuritySettings $path
-        if ($migrated.SelectedButtonColor -ne '#ffffff' -or $migrated.UnselectedButtonColor -ne '#e5e9f0' -or $migrated.CompanyName) {
+        if ($migrated.SelectedButtonColor -ne '#ffffff' -or $migrated.UnselectedButtonColor -ne '#e5e9f0' -or $migrated.CompanyName -or $migrated.DeviceThrottleLimit -ne 8) {
             throw 'Legacy settings must load with default appearance values.'
         }
         $restored.TileBackground = '#8B5CF6'
@@ -44,6 +45,9 @@ $ErrorActionPreference = 'Stop'
             @{ Key = 'OnlineTimeoutMs'; Value = 99 },
             @{ Key = 'OnlineTimeoutMs'; Value = 60001 },
             @{ Key = 'OnlineTimeoutMs'; Value = 'not a number' },
+            @{ Key = 'DeviceThrottleLimit'; Value = 0 },
+            @{ Key = 'DeviceThrottleLimit'; Value = 65 },
+            @{ Key = 'DeviceThrottleLimit'; Value = 'invalid' },
             @{ Key = 'ServerOU'; Value = 'DC=example,DC=com' },
             @{ Key = 'ClientOU'; Value = 'CN=Computers,DC=example,DC=com' },
             @{ Key = 'HealthOptions'; Value = @{ Servers = @('outside') } },
@@ -166,6 +170,8 @@ $ErrorActionPreference = 'Stop'
 try {
     if ($ui.MainTabs.Items.Count -ne 5) { throw 'Expected five main tabs.' }
     if ($ui.ConfigServerOU.Text -ne $settings.ServerOU -or $OnlineTimeoutMs -ne 2300) { throw 'Saved settings were not restored to the UI.' }
+    function Start-LazyPreferredDeviceLists { $script:refreshed = $true }
+    $window.Show()
     foreach ($role in @('Server','Client')) {
         $ui.MainTabs.SelectedItem = $ui[$role + 'Tab']
         $views[$role].Ui.SingleName.Text = $role + '01'
@@ -174,8 +180,13 @@ try {
     $views.Client.Single = @([pscustomobject]@{ Target = 'Client01'; Check = 'OS version'; Status = 'OK'; Detail = 'Client marker'; Data = @() })
     Update-LazySingleDashboard $views.Client
     Start-LazyWork -Kind 'Device status' -View $views.Server -Code {
-        [pscustomobject]@{ Target = 'Server01'; Check = 'Windows update'; Status = 'OK'; Detail = 'Server marker'; Data = @() }
-        [pscustomobject]@{ Target = 'Server01'; Check = 'Security - Defender'; Status = 'Warning'; Detail = 'Security marker'; Data = @([pscustomobject]@{ Section = 'Findings'; Setting = 'Warning'; Value = 'Review Defender' }) }
+        [pscustomobject]@{
+            Results = @(
+                [pscustomobject]@{ Target = 'Server01'; Check = 'Device online check'; Status = 'OK'; Detail = 'Server marker'; Data = @() }
+                [pscustomobject]@{ Target = 'Server01'; Check = 'Security - Defender'; Status = 'Warning'; Detail = 'Security marker'; Data = @([pscustomobject]@{ Section = 'Findings'; Setting = 'Warning'; Value = 'Review Defender' }) }
+            )
+            LogAvailable = @{ CM = $true; Software = $false; Windows = $true }; LogErrors = @()
+        }
     }
     $ui.MainTabs.SelectedItem = $ui.ClientTab
     $timer.Start()
@@ -192,24 +203,41 @@ try {
     if ($views.Server.Ui.SingleTiles.Children.Count -ne 2 -or $views.Server.Single[1].Check -ne 'Security - Defender') {
         throw 'Security checks must render alongside existing inventory tiles in their originating tab.'
     }
+    if (-not $views.Server.Ui.CmLogs.IsEnabled -or $views.Server.Ui.SoftwareLogs.IsEnabled -or
+        -not $views.Server.Ui.WindowsLogs.IsEnabled -or -not $views.Server.Ui.Restart.IsEnabled -or
+        $views.Client.Ui.CmLogs.IsEnabled) { throw 'Actions must reflect the originating device status and available log folders.' }
     if ($views.Server.Ui.SingleTiles.Children[0].Content.Children.Count -ne 2) { throw 'Tiles must show only their title and status.' }
     function Show-LazyResultWindow { param($Title, $Detail, $Rows) $script:popup = @{ Title = $Title; Detail = $Detail; Rows = $Rows } }
     $views.Server.Ui.SingleTiles.Children[1].RaiseEvent((New-Object Windows.RoutedEventArgs ([Windows.Controls.Primitives.ButtonBase]::ClickEvent)))
     if ($script:popup.Title -ne 'Server01 - Security - Defender' -or $script:popup.Detail -notmatch 'Security marker' -or $script:popup.Rows[0].Value -ne 'Review Defender') {
         throw 'Clicking a tile must open its result and data.'
     }
+    $logPath = Join-Path $PSScriptRoot 'smoke.log'
+    Set-Content -LiteralPath $logPath -Value 'Error: smoke test'
+    Start-LazyWork -Kind 'List logs' -View $views.Server -Code {
+        param($folder)
+        [pscustomobject]@{ Folder = $folder; Files = @([pscustomobject]@{ Name = 'smoke.log'; FullName = (Join-Path $folder 'smoke.log'); LastWriteTime = '2026-01-01'; SizeKB = 1 }) }
+    } -Arguments @($PSScriptRoot)
+    $deadline = (Get-Date).AddSeconds(15)
+    while ($state.Work -and (Get-Date) -lt $deadline) { [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 50 }
+    if ($state.Work -or -not $views.Server.LogWindow.IsVisible -or $views.Server.Ui.LogFiles.Items.Count -ne 1) { throw 'Log listing must open the popup for the originating device.' }
+    $views.Server.Ui.ShowLog.RaiseEvent((New-Object Windows.RoutedEventArgs ([Windows.Controls.Primitives.ButtonBase]::ClickEvent)))
+    $deadline = (Get-Date).AddSeconds(15)
+    while ($state.Work -and (Get-Date) -lt $deadline) { [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 50 }
+    if ($state.Work -or $views.Server.LogEntries[0].Type -ne 'Error') { throw 'The selected log must open in the popup.' }
     $views.Server.Ui.SingleName.Text = 'different-server'
-    if ($views.Server.Single.Count -or $views.Client.Single.Count -ne 1) { throw 'Name edits must clear only their own stale results.' }
+    if ($views.Server.Single.Count -or $views.Client.Single.Count -ne 1 -or $views.Server.Ui.CmLogs.IsEnabled -or $views.Server.Ui.Restart.IsEnabled -or $views.Server.LogWindow.IsVisible) { throw 'Name edits must clear only their own stale results and actions.' }
     if ($views.Server.Ui.TileScroll.Background.Color.ToString() -ne '#FFEDE9FE') { throw 'Purple tile background was not applied.' }
-    function Start-LazyPreferredDeviceLists { $script:refreshed = $true }
+    $script:refreshed = $false
     $ui.ConfigColor.Text = '#DDD6FE'
     $ui.ConfigSelectedColor.Text = '#123456'
     $ui.ConfigUnselectedColor.Text = '#abcdef'
     $ui.ConfigCompany.Text = 'Example Ltd'
     $ui.ConfigTimeout.Text = '2400'
+    $ui.ConfigDeviceThrottle.Text = '4'
     $ui.ConfigSave.RaiseEvent((New-Object Windows.RoutedEventArgs ([Windows.Controls.Primitives.ButtonBase]::ClickEvent)))
     $saved = Read-LazySecuritySettings $settingsPath
-    if (-not $script:refreshed -or $saved.TileBackground -ne '#DDD6FE' -or $saved.OnlineTimeoutMs -ne 2400 -or
+    if (-not $script:refreshed -or $saved.TileBackground -ne '#DDD6FE' -or $saved.OnlineTimeoutMs -ne 2400 -or $saved.DeviceThrottleLimit -ne 4 -or
         $saved.SelectedButtonColor -ne '#123456' -or $saved.UnselectedButtonColor -ne '#abcdef' -or
         $window.Title -ne 'LazySecurityAdminTool - Example Ltd' -or
         $window.Resources['SelectedTabBrush'].Color.ToString() -ne '#FF123456') {
