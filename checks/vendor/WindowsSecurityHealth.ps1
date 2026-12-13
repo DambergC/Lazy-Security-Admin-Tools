@@ -86,6 +86,7 @@ $LazySecurityCollector = {
     try {
         $os = Get-CimInstance -ClassName Win32_OperatingSystem
         $cs = Get-CimInstance -ClassName Win32_ComputerSystem
+        if (-not $os -or -not $cs) { throw 'OS or computer system information was not returned.' }
         $data.Meta = [pscustomobject]@{
             ComputerName = $env:COMPUTERNAME
             OS           = $os.Caption
@@ -123,6 +124,7 @@ $LazySecurityCollector = {
     # ------------------------------------------------------ Defender status
     try {
         $mp = Get-MpComputerStatus
+        if (-not $mp) { throw 'Microsoft Defender returned no status.' }
         $data.DefenderStatus = [pscustomobject]@{
             AMRunningMode                 = [string]$mp.AMRunningMode
             AMServiceEnabled              = $mp.AMServiceEnabled
@@ -157,6 +159,7 @@ $LazySecurityCollector = {
     $pref = $null
     try {
         $pref = Get-MpPreference
+        if (-not $pref) { throw 'Microsoft Defender returned no preferences.' }
         $data.DefenderPrefs = [pscustomobject]@{
             DisableRealtimeMonitoring          = $pref.DisableRealtimeMonitoring
             DisableBehaviorMonitoring          = $pref.DisableBehaviorMonitoring
@@ -193,6 +196,7 @@ $LazySecurityCollector = {
 
     # -------------------------------------------------------------- ASR rules
     try {
+        if (-not $pref) { throw 'Defender preferences are unavailable; ASR configuration could not be assessed.' }
         $asrNames = @{
             '56a863a9-875e-4185-98a7-b882c64b5ce5' = 'Block abuse of exploited vulnerable signed drivers'
             '7674ba52-37eb-4a4f-a9a1-f0f9a1619a2c' = 'Block Adobe Reader from creating child processes'
@@ -455,6 +459,7 @@ $LazySecurityCollector = {
     # ---------------------------------------------------- WDAC / Device Guard
     try {
         $dg = Get-CimInstance -Namespace 'root\Microsoft\Windows\DeviceGuard' -ClassName 'Win32_DeviceGuard'
+        if (-not $dg) { throw 'Device Guard returned no state.' }
         $svcNames = @{ 1 = 'Credential Guard'; 2 = 'HVCI (memory integrity)'; 3 = 'System Guard'; 4 = 'SMM firmware protection' }
         $vbsMap = @{ 0 = 'Not enabled'; 1 = 'Enabled, not running'; 2 = 'Enabled and running' }
         $ciMap  = @{ 0 = 'Off'; 1 = 'Audit mode'; 2 = 'Enforced' }

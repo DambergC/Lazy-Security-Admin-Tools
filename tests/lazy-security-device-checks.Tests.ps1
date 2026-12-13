@@ -168,5 +168,20 @@ $ErrorActionPreference = 'Stop'
         throw 'A read error must not be hidden just because its message mentions no events.'
     }
 
+    $asrProbe = $LazySecurityCollector.Ast.Find({
+        param($node)
+        $node -is [Management.Automation.Language.TryStatementAst] -and $node.Body.Extent.Text.Contains('$asrNames =')
+    }, $true)
+    $data = @{}
+    $pref = $null
+    $script:eventFailures = @()
+    . ([scriptblock]::Create($asrProbe.Extent.Text))
+    if ($data.ContainsKey('AsrRules') -or $script:eventFailures[0].Area -ne 'ASR rules') {
+        throw 'A failed Defender preference query must not synthesize an empty ASR configuration.'
+    }
+    $pref = [pscustomobject]@{ AttackSurfaceReductionRules_Ids = @() }
+    . ([scriptblock]::Create($asrProbe.Extent.Text))
+    if (-not $data.ContainsKey('AsrRules') -or @($data.AsrRules).Count) { throw 'A genuinely empty ASR configuration must still be recorded.' }
+
     'LazySecurityAdminTool device security tests passed.'
 }
