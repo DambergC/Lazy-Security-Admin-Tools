@@ -5,14 +5,12 @@ on:
     paths:
       - 'LazySecurityAdminTool.ps1'
       - 'checks/**'
-      - 'vendor/WinManUpdateTool1/**'
       - 'tests/lazy-security-*.Tests.ps1'
       - '.github/workflows/wpf-tests.yml'
   pull_request:
     paths:
       - 'LazySecurityAdminTool.ps1'
       - 'checks/**'
-      - 'vendor/WinManUpdateTool1/**'
       - 'tests/lazy-security-*.Tests.ps1'
       - '.github/workflows/wpf-tests.yml'
 

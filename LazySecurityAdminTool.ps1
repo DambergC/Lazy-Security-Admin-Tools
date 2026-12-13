@@ -2,8 +2,8 @@
 .SYNOPSIS
     Native WPF health dashboard: domain controllers, AD-scoped devices and single-device status.
 .DESCRIPTION
-    Tabs: Active Directory (including multi-device health), Server, Client,
-    Manual updates and Configuration. OU preferences and settings are saved beside this script.
+    Tabs: Active Directory (including multi-device health), Server, Client and
+    Configuration. OU preferences and settings are saved beside this script.
     Select a domain, OU or container to inventory all descendant computer objects,
     including workstations and disabled accounts. Reuses Get-EnvironmentHealth.ps1
     without the collector's report XML. Domain-wide checks retain their original scope.
@@ -326,19 +326,6 @@ else { $OnlineTimeoutMs = [int]$settings.OnlineTimeoutMs }
           </WrapPanel>
         </Grid>
       </TabItem>
-      <TabItem Header="Manual updates">
-        <DockPanel Margin="0,8,0,0">
-          <StackPanel DockPanel.Dock="Top">
-            <TextBlock Text="Updates apply ONLY to this computer, not the selected server or client. Scan/install/uninstall/cleanup require starting this application as administrator."
-                       TextWrapping="Wrap" FontWeight="SemiBold" Foreground="#9b2c2c" Margin="4,4,4,8"/>
-            <Button x:Name="OpenUpdateManager" Content="Load local update manager" HorizontalAlignment="Left"/>
-            <TextBlock x:Name="UpdateManagerStatus" Text="Not loaded. Loading does not scan or install updates." TextWrapping="Wrap" Margin="4,4,4,8"/>
-          </StackPanel>
-          <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
-            <ContentControl x:Name="UpdateManagerContainer" MinWidth="900" MinHeight="650"/>
-          </ScrollViewer>
-        </DockPanel>
-      </TabItem>
       <TabItem Header="Configuration">
         <Grid Margin="0,8,0,0">
           <Grid.ColumnDefinitions><ColumnDefinition Width="320"/><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
@@ -387,7 +374,7 @@ $reader = New-Object System.Xml.XmlNodeReader $xaml
 try { $window = [Windows.Markup.XamlReader]::Load($reader) } finally { $reader.Close() }
 $ui = @{}
 foreach ($name in @('MainTabs','Connect','Discover','Scan','OpenSingle','Security','Scope','DataScope','Progress','Status','Directory','Find','Clear','Tabs','TileScroll','Tiles','Results','DeviceGrid','Detail',
-        'LoadDcs','DcShowAll','DcInfo','DcTiles','DcTileScroll','ServerTab','ClientTab','OpenUpdateManager','UpdateManagerStatus','UpdateManagerContainer',
+        'LoadDcs','DcShowAll','DcInfo','DcTiles','DcTileScroll','ServerTab','ClientTab',
         'ConfigBrowse','ConfigDirectory','ConfigUseServer','ConfigUseClient','ConfigClearServer','ConfigClearClient',
         'ConfigServerOU','ConfigClientOU','ConfigColor','ConfigSelectedColor','ConfigUnselectedColor','ConfigCompany','ToolTitle','ConfigTimeout','ConfigDeviceThrottle','ConfigSave','ConfigPath')) {
     $ui[$name] = $window.FindName($name)
@@ -395,7 +382,7 @@ foreach ($name in @('MainTabs','Connect','Discover','Scan','OpenSingle','Securit
 $state = @{
     Work = $null; Domain = $null; LoadedScope = $null
     Devices = @(); Results = @(); Check = $null
-    DcReport = $null; UpdateManager = $null
+    DcReport = $null
 }
 $views = @{}
 [xml]$logXaml = @'
@@ -790,35 +777,6 @@ $ui.Scan.Add_Click({
     } catch { $ui.Status.Text = "Health checks failed: $($_.Exception.Message)" }
 })
 $ui.Security.IsChecked = [bool]$HealthOptions.ServerSecurityChecks
-$ui.OpenUpdateManager.Add_Click({
-    if ($state.UpdateManager) { return }
-    $module = $null
-    try {
-        Add-Type -AssemblyName WindowsFormsIntegration, System.Windows.Forms
-        $workDir = Join-Path $env:LOCALAPPDATA 'LazySecurityAdminTool\WinManUpdateTool1'
-        $modulePath = Join-Path $PSScriptRoot 'vendor/WinManUpdateTool1/WinManUpdateTool1.psm1'
-        $module = Import-Module $modulePath -ArgumentList @($workDir) -PassThru -ErrorAction Stop
-        $form = & $module { Get-WinManEmbeddedForm }
-        if (-not $form -or $form.IsDisposed) { throw 'The update manager did not create its interface.' }
-        $hostControl = New-Object Windows.Forms.Integration.WindowsFormsHost
-        $hostControl.Child = $form
-        $ui.UpdateManagerContainer.Content = $hostControl
-        $form.Show()
-        $state.UpdateManager = $module
-        $ui.OpenUpdateManager.IsEnabled = $false
-        $ui.UpdateManagerStatus.Text = "Local update manager loaded. Working folder: $workDir"
-    } catch {
-        $failure = $_.Exception.Message
-        $ui.UpdateManagerContainer.Content = $null
-        if ($module) {
-            try { & $module { Close-WinManEmbeddedForm } }
-            catch { $failure += "; cleanup failed: $($_.Exception.Message)" }
-            Remove-Module -ModuleInfo $module
-        }
-        $ui.Status.Text = "Update manager failed to load: $failure"
-        [void][Windows.MessageBox]::Show($window, $ui.Status.Text, 'LazySecurityAdminTool', 'OK', 'Error')
-    }
-})
 $ui.LoadDcs.Add_Click({
     try {
         Start-LazyWork -Kind 'Domain controllers' -Code {
@@ -1128,18 +1086,9 @@ $window.Add_Closing({
         $eventArgs.Cancel = $true
         $ui.Status.Text = 'An operation is running. Wait for it to finish before closing the tool.'
     }
-    elseif ($state.UpdateManager -and (& $state.UpdateManager { Test-WinManEmbeddedBusy })) {
-        $eventArgs.Cancel = $true
-        $ui.UpdateManagerStatus.Text = 'A local update operation is running. Wait for it to finish before closing the tool.'
-    }
 })
 $window.Add_Closed({
     foreach ($view in $views.Values) { $nameDescriptor.RemoveValueChanged($view.Ui.SingleName, $view.NameChanged) }
-    if ($state.UpdateManager) {
-        try { & $state.UpdateManager { Close-WinManEmbeddedForm } }
-        catch { [void][Windows.MessageBox]::Show("Update manager cleanup failed: $($_.Exception.Message)", 'LazySecurityAdminTool', 'OK', 'Error') }
-        finally { Remove-Module -ModuleInfo $state.UpdateManager }
-    }
 })
 $timer.Start()
 try { [void]$window.ShowDialog() } finally { $timer.Stop() }
