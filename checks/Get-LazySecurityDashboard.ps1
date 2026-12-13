@@ -6,6 +6,9 @@ function New-LazySecuritySettings {
         ServerOU = ''
         ClientOU = ''
         TileBackground = '#ede9fe'
+        SelectedButtonColor = '#ffffff'
+        UnselectedButtonColor = '#e5e9f0'
+        CompanyName = ''
         OnlineTimeoutMs = 1500
         HealthOptions = @{}
     }
@@ -14,7 +17,7 @@ function New-LazySecuritySettings {
 function Test-LazySecuritySettings {
     param([Parameter(Mandatory)][hashtable] $Settings)
 
-    foreach ($key in @('Version','ServerOU','ClientOU','TileBackground','OnlineTimeoutMs','HealthOptions')) {
+    foreach ($key in @('Version','ServerOU','ClientOU','TileBackground','SelectedButtonColor','UnselectedButtonColor','CompanyName','OnlineTimeoutMs','HealthOptions')) {
         if (-not $Settings.ContainsKey($key)) { throw "Settings are missing '$key'." }
     }
     if ($Settings.Version -ne 1) { throw 'Unsupported settings version.' }
@@ -24,6 +27,12 @@ function Test-LazySecuritySettings {
         }
     }
     if ($Settings.TileBackground -isnot [string] -or $Settings.TileBackground -notmatch '\A#[0-9a-fA-F]{6}\z') { throw 'Tile background must be a #RRGGBB color.' }
+    foreach ($key in @('SelectedButtonColor','UnselectedButtonColor')) {
+        if ($Settings[$key] -isnot [string] -or $Settings[$key] -notmatch '\A#[0-9a-fA-F]{6}\z') { throw "$key must be a #RRGGBB color." }
+    }
+    if ($Settings.CompanyName -isnot [string] -or $Settings.CompanyName.Length -gt 100 -or $Settings.CompanyName -match '[\r\n]') {
+        throw 'Company name must be a single line of at most 100 characters.'
+    }
     $timeout = 0
     if (-not [int]::TryParse([string]$Settings.OnlineTimeoutMs, [ref]$timeout) -or $timeout -lt 100 -or $timeout -gt 60000) {
         throw 'Online timeout must be between 100 and 60000 ms.'
@@ -40,6 +49,10 @@ function Read-LazySecuritySettings {
     if (-not (Test-Path -LiteralPath $Path)) { return (New-LazySecuritySettings) }
     $settings = Import-Clixml -LiteralPath $Path -ErrorAction Stop
     if ($settings -isnot [hashtable]) { throw 'Invalid LazySecurityAdminTool settings file.' }
+    $defaults = New-LazySecuritySettings
+    foreach ($key in @('SelectedButtonColor','UnselectedButtonColor','CompanyName')) {
+        if (-not $settings.ContainsKey($key)) { $settings[$key] = $defaults[$key] }
+    }
     Test-LazySecuritySettings $settings
     $settings
 }

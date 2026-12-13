@@ -49,6 +49,8 @@ else { $OnlineTimeoutMs = [int]$settings.OnlineTimeoutMs }
         Title="LazySecurityAdminTool" Width="1400" Height="900" MinWidth="1000" MinHeight="650"
         Background="#f3f5f9" Foreground="#1f2933" FontFamily="Segoe UI" FontSize="13">
   <Window.Resources>
+    <SolidColorBrush x:Key="SelectedTabBrush" Color="#ffffff"/>
+    <SolidColorBrush x:Key="UnselectedTabBrush" Color="#e5e9f0"/>
     <Style TargetType="Button">
       <Setter Property="Background" Value="#2f6fed"/>
       <Setter Property="Foreground" Value="White"/>
@@ -79,9 +81,9 @@ else { $OnlineTimeoutMs = [int]$settings.OnlineTimeoutMs }
       <Setter Property="Background" Value="White"/>
       <Setter Property="Foreground" Value="#1f2933"/>
       <Setter Property="BorderThickness" Value="5,1,1,1"/>
-      <Setter Property="Padding" Value="12,10"/>
-      <Setter Property="Width" Value="216"/>
-      <Setter Property="MinHeight" Value="90"/>
+      <Setter Property="Padding" Value="8,6"/>
+      <Setter Property="Width" Value="170"/>
+      <Setter Property="MinHeight" Value="58"/>
       <Setter Property="HorizontalContentAlignment" Value="Left"/>
       <Setter Property="VerticalContentAlignment" Value="Top"/>
     </Style>
@@ -165,12 +167,12 @@ else { $OnlineTimeoutMs = [int]$settings.OnlineTimeoutMs }
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="TabItem">
-            <Border x:Name="Tab" CornerRadius="8,8,0,0" Background="#e5e9f0" BorderBrush="#d5dae3" BorderThickness="1,1,1,0" Padding="12,6" TextElement.Foreground="#4b5563">
+            <Border x:Name="Tab" CornerRadius="8,8,0,0" Background="{DynamicResource UnselectedTabBrush}" BorderBrush="#d5dae3" BorderThickness="1,1,1,0" Padding="12,6" TextElement.Foreground="#4b5563">
               <ContentPresenter ContentSource="Header"/>
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property="IsSelected" Value="True">
-                <Setter TargetName="Tab" Property="Background" Value="White"/>
+                <Setter TargetName="Tab" Property="Background" Value="{DynamicResource SelectedTabBrush}"/>
                 <Setter TargetName="Tab" Property="TextElement.Foreground" Value="#2f6fed"/>
               </Trigger>
               <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Tab" Property="TextElement.Foreground" Value="#2f6fed"/></Trigger>
@@ -192,7 +194,7 @@ else { $OnlineTimeoutMs = [int]$settings.OnlineTimeoutMs }
   <DockPanel Margin="16">
     <Border DockPanel.Dock="Top" Style="{StaticResource Card}" Padding="14" Margin="0,0,0,8">
       <StackPanel>
-        <TextBlock Text="LazySecurityAdminTool" FontSize="24" FontWeight="SemiBold"/>
+        <TextBlock x:Name="ToolTitle" Text="LazySecurityAdminTool" FontSize="24" FontWeight="SemiBold"/>
         <TextBlock Text="Read-only AD and device health | Current user credentials | Report dates in UTC; log times as written by the device" Foreground="#5f6b7a" Margin="0,4,0,8"/>
         <ProgressBar x:Name="Progress" Height="5" IsIndeterminate="False" Minimum="0" Maximum="1"/>
       </StackPanel>
@@ -416,6 +418,12 @@ else { $OnlineTimeoutMs = [int]$settings.OnlineTimeoutMs }
               <Button x:Name="ConfigClearClient" Content="Clear Client OU" Style="{StaticResource Secondary}"/>
               <TextBlock Text="Background behind tiles (#RRGGBB). Default: purple #ede9fe." Margin="4,12,4,4"/>
               <TextBox x:Name="ConfigColor" Margin="4"/>
+              <TextBlock Text="Selected tab button color (#RRGGBB)" Margin="4,12,4,4"/>
+              <TextBox x:Name="ConfigSelectedColor" Margin="4"/>
+              <TextBlock Text="Unselected tab button color (#RRGGBB)" Margin="4,12,4,4"/>
+              <TextBox x:Name="ConfigUnselectedColor" Margin="4"/>
+              <TextBlock Text="Company name (optional)" Margin="4,12,4,4"/>
+              <TextBox x:Name="ConfigCompany" MaxLength="100" Margin="4"/>
               <TextBlock Text="Device online timeout (100-60000 ms)" Margin="4,12,4,4"/>
               <TextBox x:Name="ConfigTimeout" Margin="4"/>
               <TextBlock Text="The extended-security checkbox and current HealthOptions launch parameters are also saved. Do not store credentials or secrets here." TextWrapping="Wrap" Margin="4,12"/>
@@ -435,7 +443,7 @@ $ui = @{}
 foreach ($name in @('MainTabs','Connect','Discover','Scan','OpenSingle','Security','Scope','DataScope','Progress','Status','Directory','Find','Clear','Tabs','TileScroll','Tiles','Results','DeviceGrid','Detail',
         'LoadDcs','DcShowAll','DcInfo','DcTiles','DcResults','DcDetail','DcTileScroll','ServerTab','ClientTab',
         'ConfigBrowse','ConfigDirectory','ConfigUseServer','ConfigUseClient','ConfigClearServer','ConfigClearClient',
-        'ConfigServerOU','ConfigClientOU','ConfigColor','ConfigTimeout','ConfigSave','ConfigPath')) {
+        'ConfigServerOU','ConfigClientOU','ConfigColor','ConfigSelectedColor','ConfigUnselectedColor','ConfigCompany','ToolTitle','ConfigTimeout','ConfigSave','ConfigPath')) {
     $ui[$name] = $window.FindName($name)
 }
 $state = @{
@@ -464,7 +472,7 @@ function Set-LazyBusy {
         $null -ne $ui.Directory.SelectedItem -and $state.LoadedScope -eq $ui.Directory.SelectedItem.Tag.DN
     $ui.OpenSingle.IsEnabled = -not $Busy -and $null -ne $ui.DeviceGrid.SelectedItem
     foreach ($control in @($ui.LoadDcs, $ui.ConfigBrowse, $ui.ConfigDirectory, $ui.ConfigUseServer, $ui.ConfigUseClient,
-            $ui.ConfigClearServer, $ui.ConfigClearClient, $ui.ConfigColor, $ui.ConfigTimeout, $ui.ConfigSave)) {
+            $ui.ConfigClearServer, $ui.ConfigClearClient, $ui.ConfigColor, $ui.ConfigSelectedColor, $ui.ConfigUnselectedColor, $ui.ConfigCompany, $ui.ConfigTimeout, $ui.ConfigSave)) {
         $control.IsEnabled = -not $Busy
     }
     foreach ($view in $views.Values) {
@@ -481,21 +489,44 @@ function New-LazyTile {
     $button.BorderBrush = $Color
     $button.Tag = $Tag
     $stack = New-Object Windows.Controls.StackPanel
-    foreach ($line in @($Title, $Status, $Summary)) {
+    foreach ($line in @($Title, $Status)) {
         $text = New-Object Windows.Controls.TextBlock
         $text.Text = $line
         $text.TextWrapping = 'Wrap'
         [void]$stack.Children.Add($text)
     }
     $stack.Children[0].Foreground = '#5f6b7a'
-    $stack.Children[1].FontSize = 17
+    $stack.Children[1].FontSize = 14
     $stack.Children[1].FontWeight = 'SemiBold'
     $stack.Children[1].Foreground = $Color
-    $stack.Children[2].FontSize = 11
-    $stack.Children[2].Foreground = '#6b7280'
     $button.Content = $stack
     $button.Add_Click($OnClick)
     $button
+}
+
+function Show-LazyResultWindow {
+    param([string] $Title, [string] $Detail, [object[]] $Rows)
+    $detailWindow = New-Object Windows.Window
+    $detailWindow.Title = $Title
+    $detailWindow.Owner = $window
+    $detailWindow.Width = 900
+    $detailWindow.Height = 600
+    $detailWindow.WindowStartupLocation = 'CenterOwner'
+    $panel = New-Object Windows.Controls.DockPanel
+    $text = New-Object Windows.Controls.TextBlock
+    $text.Text = $Detail
+    $text.TextWrapping = 'Wrap'
+    $text.Margin = '10'
+    [Windows.Controls.DockPanel]::SetDock($text, 'Top')
+    [void]$panel.Children.Add($text)
+    $grid = New-Object Windows.Controls.DataGrid
+    $grid.IsReadOnly = $true
+    $grid.AutoGenerateColumns = $true
+    $grid.CanUserAddRows = $false
+    $grid.ItemsSource = (ConvertTo-LazyDataTable -InputObject $Rows).DefaultView
+    [void]$panel.Children.Add($grid)
+    $detailWindow.Content = $panel
+    $detailWindow.Show()
 }
 
 function Get-LazySelectedDevice {
@@ -570,14 +601,15 @@ function Update-LazyResults {
 function Update-LazyDashboard {
     $ui.Tiles.Children.Clear()
     foreach ($tile in (Get-LazySecurityTiles -Results $state.Results)) {
-        [void]$ui.Tiles.Children.Add((New-LazyTile $tile.Check $tile.Status $tile.Summary $tile.Color $tile.Check {
+        [void]$ui.Tiles.Children.Add((New-LazyTile $tile.Check $tile.Status $tile.Summary $tile.Color @{ Check = $tile.Check; Summary = $tile.Summary } {
             param($sender, $eventArgs)
-            $state.Check = $sender.Tag
+            $state.Check = $sender.Tag.Check
             foreach ($item in $ui.Tabs.Items) {
                 if ($item.Tag -eq 'All results') { $ui.Tabs.SelectedItem = $item; break }
             }
             $ui.Find.Clear()
             Update-LazyResults
+            Show-LazyResultWindow $sender.Tag.Check $sender.Tag.Summary @($state.Results | Where-Object Check -eq $sender.Tag.Check)
         }))
     }
     Update-LazyResults
@@ -600,11 +632,12 @@ function Update-LazyDcDashboard {
     $ui.DcTiles.Children.Clear()
     if (-not $state.DcReport) { Update-LazyDcResults; return }
     foreach ($tile in (Get-LazyDomainControllerTiles -DomainControllers $state.DcReport.DomainControllers -Results $state.DcReport.Results)) {
-        [void]$ui.DcTiles.Children.Add((New-LazyTile $tile.Title $tile.Status $tile.Summary $tile.Color $tile.Key {
+        [void]$ui.DcTiles.Children.Add((New-LazyTile $tile.Title $tile.Status $tile.Summary $tile.Color @{ Key = $tile.Key; Title = $tile.Title; Summary = $tile.Summary } {
             param($sender, $eventArgs)
-            $state.DcKey = $sender.Tag
-            $ui.DcDetail.Text = 'Showing results for ' + $(if ($sender.Tag -eq '*domain') { 'domain-wide checks' } else { $sender.Tag })
+            $state.DcKey = $sender.Tag.Key
+            $ui.DcDetail.Text = 'Showing results for ' + $(if ($sender.Tag.Key -eq '*domain') { 'domain-wide checks' } else { $sender.Tag.Key })
             Update-LazyDcResults
+            Show-LazyResultWindow $sender.Tag.Title $sender.Tag.Summary @($ui.DcResults.ItemsSource)
         }))
     }
     Update-LazyDcResults
@@ -624,6 +657,8 @@ function Update-LazySingleDashboard {
         [void]$View.Ui.SingleTiles.Children.Add((New-LazyTile $result.Check $result.Status $summary (Get-LazyStatusColor $result.Status) @{ View = $View; Result = $result } {
             param($sender, $eventArgs)
             Show-LazySingleResult $sender.Tag.View $sender.Tag.Result
+            $result = $sender.Tag.Result
+            Show-LazyResultWindow "$($result.Target) - $($result.Check)" "$($result.Status): $($result.Detail)" @($result.Data)
         }))
     }
     $first = @($View.Single | Where-Object Check -eq 'Windows update') + @($View.Single) | Select-Object -First 1
@@ -687,6 +722,16 @@ function Set-LazyTileBackground {
         $control.Background = $settings.TileBackground
         $control.Padding = '6'
     }
+}
+
+function Set-LazyAppearance {
+    Set-LazyTileBackground
+    $window.Resources['SelectedTabBrush'] = [Windows.Media.BrushConverter]::new().ConvertFromString($settings.SelectedButtonColor)
+    $window.Resources['UnselectedTabBrush'] = [Windows.Media.BrushConverter]::new().ConvertFromString($settings.UnselectedButtonColor)
+    $title = 'LazySecurityAdminTool'
+    if ($settings.CompanyName.Trim()) { $title += ' - ' + $settings.CompanyName.Trim() }
+    $window.Title = $title
+    $ui.ToolTitle.Text = $title
 }
 
 function Start-LazyLogList {
@@ -854,6 +899,9 @@ foreach ($view in $views.Values) {
 $ui.ConfigServerOU.Text = $settings.ServerOU
 $ui.ConfigClientOU.Text = $settings.ClientOU
 $ui.ConfigColor.Text = $settings.TileBackground
+$ui.ConfigSelectedColor.Text = $settings.SelectedButtonColor
+$ui.ConfigUnselectedColor.Text = $settings.UnselectedButtonColor
+$ui.ConfigCompany.Text = $settings.CompanyName
 $ui.ConfigTimeout.Text = [string]$settings.OnlineTimeoutMs
 $ui.ConfigPath.Text = "Settings file: $settingsPath"
 $ui.ConfigBrowse.Add_Click({
@@ -890,6 +938,9 @@ $ui.ConfigSave.Add_Click({
         $next.ServerOU = $ui.ConfigServerOU.Text
         $next.ClientOU = $ui.ConfigClientOU.Text
         $next.TileBackground = $ui.ConfigColor.Text.Trim()
+        $next.SelectedButtonColor = $ui.ConfigSelectedColor.Text.Trim()
+        $next.UnselectedButtonColor = $ui.ConfigUnselectedColor.Text.Trim()
+        $next.CompanyName = $ui.ConfigCompany.Text.Trim()
         $next.OnlineTimeoutMs = $ui.ConfigTimeout.Text.Trim()
         $next.HealthOptions = $HealthOptions.Clone()
         $next.HealthOptions.ServerSecurityChecks = [bool]$ui.Security.IsChecked
@@ -897,7 +948,7 @@ $ui.ConfigSave.Add_Click({
         $script:settings = $next
         $script:HealthOptions = $next.HealthOptions
         $script:OnlineTimeoutMs = [int]$next.OnlineTimeoutMs
-        Set-LazyTileBackground
+        Set-LazyAppearance
         $ui.ConfigPath.Text = "Saved settings: $settingsPath"
         Start-LazyPreferredDeviceLists
     } catch {
@@ -1016,7 +1067,7 @@ $timer.Add_Tick({
         Set-LazyBusy $false
     }
 })
-Set-LazyTileBackground
+Set-LazyAppearance
 $window.Add_Loaded({
     try { Start-LazyPreferredDeviceLists }
     catch { $ui.Status.Text = "OU refresh failed: $($_.Exception.Message)" }

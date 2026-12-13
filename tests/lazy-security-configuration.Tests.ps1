@@ -13,13 +13,24 @@ $ErrorActionPreference = 'Stop'
         $settings.ServerOU = 'OU=Servers & Infrastructure,DC=example,DC=com'
         $settings.ClientOU = 'OU=Clients,DC=example,DC=com'
         $settings.OnlineTimeoutMs = 2200
+        $settings.SelectedButtonColor = '#123456'
+        $settings.UnselectedButtonColor = '#abcdef'
+        $settings.CompanyName = 'Hogwart & Co'
         $settings.HealthOptions = @{ ServerSecurityChecks = $true; LogServers = @('dc1','dc2'); ThrottleLimit = 3 }
         Save-LazySecuritySettings -Path $path -Settings $settings
         $restored = Read-LazySecuritySettings $path
         if ($restored.ServerOU -ne $settings.ServerOU -or $restored.ClientOU -ne $settings.ClientOU -or
             $restored.OnlineTimeoutMs -ne 2200 -or -not $restored.HealthOptions.ServerSecurityChecks -or
-            $restored.HealthOptions.LogServers.Count -ne 2 -or $restored.HealthOptions.LogServers[1] -ne 'dc2') {
+            $restored.HealthOptions.LogServers.Count -ne 2 -or $restored.HealthOptions.LogServers[1] -ne 'dc2' -or
+            $restored.SelectedButtonColor -ne '#123456' -or $restored.UnselectedButtonColor -ne '#abcdef' -or $restored.CompanyName -ne 'Hogwart & Co') {
             throw 'OU preferences and launch settings must round-trip through XML, including special characters and arrays.'
+        }
+        $legacy = $settings.Clone()
+        foreach ($key in @('SelectedButtonColor','UnselectedButtonColor','CompanyName')) { $legacy.Remove($key) }
+        $legacy | Export-Clixml -LiteralPath $path
+        $migrated = Read-LazySecuritySettings $path
+        if ($migrated.SelectedButtonColor -ne '#ffffff' -or $migrated.UnselectedButtonColor -ne '#e5e9f0' -or $migrated.CompanyName) {
+            throw 'Legacy settings must load with default appearance values.'
         }
         $restored.TileBackground = '#8B5CF6'
         Save-LazySecuritySettings $path $restored
@@ -27,6 +38,9 @@ $ErrorActionPreference = 'Stop'
         $before = Get-Content -LiteralPath $path -Raw
         foreach ($invalid in @(
             @{ Key = 'TileBackground'; Value = 'purple' },
+            @{ Key = 'SelectedButtonColor'; Value = 'red' },
+            @{ Key = 'UnselectedButtonColor'; Value = '#abcd' },
+            @{ Key = 'CompanyName'; Value = "two`nlines" },
             @{ Key = 'OnlineTimeoutMs'; Value = 99 },
             @{ Key = 'OnlineTimeoutMs'; Value = 60001 },
             @{ Key = 'OnlineTimeoutMs'; Value = 'not a number' },
@@ -178,15 +192,27 @@ try {
     if ($views.Server.Ui.SingleTiles.Children.Count -ne 2 -or $views.Server.Single[1].Check -ne 'Security - Defender') {
         throw 'Security checks must render alongside existing inventory tiles in their originating tab.'
     }
+    if ($views.Server.Ui.SingleTiles.Children[0].Content.Children.Count -ne 2) { throw 'Tiles must show only their title and status.' }
+    function Show-LazyResultWindow { param($Title, $Detail, $Rows) $script:popup = @{ Title = $Title; Detail = $Detail; Rows = $Rows } }
+    $views.Server.Ui.SingleTiles.Children[1].RaiseEvent((New-Object Windows.RoutedEventArgs ([Windows.Controls.Primitives.ButtonBase]::ClickEvent)))
+    if ($script:popup.Title -ne 'Server01 - Security - Defender' -or $script:popup.Detail -notmatch 'Security marker' -or $script:popup.Rows[0].Value -ne 'Review Defender') {
+        throw 'Clicking a tile must open its result and data.'
+    }
     $views.Server.Ui.SingleName.Text = 'different-server'
     if ($views.Server.Single.Count -or $views.Client.Single.Count -ne 1) { throw 'Name edits must clear only their own stale results.' }
     if ($views.Server.Ui.TileScroll.Background.Color.ToString() -ne '#FFEDE9FE') { throw 'Purple tile background was not applied.' }
     function Start-LazyPreferredDeviceLists { $script:refreshed = $true }
     $ui.ConfigColor.Text = '#DDD6FE'
+    $ui.ConfigSelectedColor.Text = '#123456'
+    $ui.ConfigUnselectedColor.Text = '#abcdef'
+    $ui.ConfigCompany.Text = 'Example Ltd'
     $ui.ConfigTimeout.Text = '2400'
     $ui.ConfigSave.RaiseEvent((New-Object Windows.RoutedEventArgs ([Windows.Controls.Primitives.ButtonBase]::ClickEvent)))
     $saved = Read-LazySecuritySettings $settingsPath
-    if (-not $script:refreshed -or $saved.TileBackground -ne '#DDD6FE' -or $saved.OnlineTimeoutMs -ne 2400) {
+    if (-not $script:refreshed -or $saved.TileBackground -ne '#DDD6FE' -or $saved.OnlineTimeoutMs -ne 2400 -or
+        $saved.SelectedButtonColor -ne '#123456' -or $saved.UnselectedButtonColor -ne '#abcdef' -or
+        $window.Title -ne 'LazySecurityAdminTool - Example Ltd' -or
+        $window.Resources['SelectedTabBrush'].Color.ToString() -ne '#FF123456') {
         throw 'The Configuration save button must persist values and refresh the OU lists.'
     }
 } finally {
