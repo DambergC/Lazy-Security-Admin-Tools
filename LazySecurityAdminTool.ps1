@@ -2,7 +2,7 @@
 .SYNOPSIS
     Native WPF health dashboard: domain controllers, AD-scoped devices and single-device status.
 .DESCRIPTION
-    Tabs: Active Directory, Devices (multi-device health), Server, Client and
+    Tabs: Active Directory (including multi-device health), Server, Client and
     Configuration. OU preferences and settings are saved beside this script.
     Select a domain, OU or container to inventory all descendant computer objects,
     including workstations and disabled accounts. Reuses Get-EnvironmentHealth.ps1
@@ -202,37 +202,17 @@ else { $OnlineTimeoutMs = [int]$settings.OnlineTimeoutMs }
     <TextBox x:Name="Status" DockPanel.Dock="Bottom" Text="Ready." IsReadOnly="True" TextWrapping="Wrap" MaxHeight="90" VerticalScrollBarVisibility="Auto" Margin="0,8,0,0"/>
     <TabControl x:Name="MainTabs" Background="Transparent" BorderThickness="0">
       <TabItem Header="Active Directory">
-        <Grid Margin="0,8,0,0">
-          <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/>
-            <RowDefinition Height="8"/><RowDefinition Height="150"/>
-          </Grid.RowDefinitions>
-          <WrapPanel>
-            <Button x:Name="LoadDcs" Content="Check domain controllers"/>
-            <Button x:Name="DcShowAll" Style="{StaticResource Secondary}" Content="Show all results"/>
-            <TextBlock x:Name="DcInfo" VerticalAlignment="Center" Margin="8,0" TextWrapping="Wrap"
-                       Text="One tile per domain controller in the current domain: availability, replication, DNS, SYSVOL/NETLOGON, DFSR and time."/>
-          </WrapPanel>
-          <ScrollViewer x:Name="DcTileScroll" Grid.Row="1" MaxHeight="320" VerticalScrollBarVisibility="Auto" Margin="0,4">
-            <WrapPanel x:Name="DcTiles"/>
-          </ScrollViewer>
-          <Border Grid.Row="2" Style="{StaticResource Card}">
-            <DataGrid x:Name="DcResults">
-              <DataGrid.Columns>
-                <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="110"/>
-                <DataGridTextColumn Header="Check" Binding="{Binding Check}" Width="220"/>
-                <DataGridTextColumn Header="Target" Binding="{Binding Target}" Width="240"/>
-                <DataGridTextColumn Header="Detail" Binding="{Binding Detail}" Width="*"/>
-              </DataGrid.Columns>
-            </DataGrid>
-          </Border>
-          <GridSplitter Grid.Row="3" Height="8" HorizontalAlignment="Stretch" Background="Transparent"/>
-          <TextBox x:Name="DcDetail" Grid.Row="4" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Text="Select a result to see its complete data."/>
-        </Grid>
-      </TabItem>
-      <TabItem Header="Devices">
         <DockPanel Margin="0,8,0,0">
           <StackPanel DockPanel.Dock="Top">
+            <WrapPanel>
+              <Button x:Name="LoadDcs" Content="Check domain controllers"/>
+              <Button x:Name="DcShowAll" Style="{StaticResource Secondary}" Content="Show all DC results"/>
+              <TextBlock x:Name="DcInfo" VerticalAlignment="Center" Margin="8,0" TextWrapping="Wrap"
+                         Text="Domain controller availability, replication, DNS, SYSVOL/NETLOGON, DFSR and time."/>
+            </WrapPanel>
+            <ScrollViewer x:Name="DcTileScroll" MaxHeight="160" VerticalScrollBarVisibility="Auto" Margin="0,4">
+              <WrapPanel x:Name="DcTiles"/>
+            </ScrollViewer>
             <WrapPanel>
               <Button x:Name="Connect" Content="Browse AD"/>
               <Button x:Name="Discover" Content="Load devices in selected scope" IsEnabled="False"/>
@@ -354,7 +334,9 @@ else { $OnlineTimeoutMs = [int]$settings.OnlineTimeoutMs }
             <TreeView x:Name="ConfigDirectory"/>
           </DockPanel>
           <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto">
-            <StackPanel>
+            <Grid>
+              <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+              <StackPanel>
               <TextBlock Text="Select an OU in the tree, then assign it to Server or Client. Descendant computer objects populate the matching dropdown." TextWrapping="Wrap" Margin="4,8"/>
               <Button x:Name="ConfigUseServer" Content="Use selected OU for Server"/>
               <TextBox x:Name="ConfigServerOU" IsReadOnly="True" Margin="4"/>
@@ -362,6 +344,8 @@ else { $OnlineTimeoutMs = [int]$settings.OnlineTimeoutMs }
               <Button x:Name="ConfigUseClient" Content="Use selected OU for Client"/>
               <TextBox x:Name="ConfigClientOU" IsReadOnly="True" Margin="4"/>
               <Button x:Name="ConfigClearClient" Content="Clear Client OU" Style="{StaticResource Secondary}"/>
+              </StackPanel>
+              <StackPanel Grid.Column="2">
               <TextBlock Text="Background behind tiles (#RRGGBB). Default: purple #ede9fe." Margin="4,12,4,4"/>
               <TextBox x:Name="ConfigColor" Margin="4"/>
               <TextBlock Text="Selected tab button color (#RRGGBB)" Margin="4,12,4,4"/>
@@ -377,7 +361,8 @@ else { $OnlineTimeoutMs = [int]$settings.OnlineTimeoutMs }
               <TextBlock Text="The extended-security checkbox and current HealthOptions launch parameters are also saved. Do not store credentials or secrets here." TextWrapping="Wrap" Margin="4,12"/>
               <Button x:Name="ConfigSave" Content="Save settings and refresh dropdowns"/>
               <TextBlock x:Name="ConfigPath" TextWrapping="Wrap" Margin="4,12"/>
-            </StackPanel>
+              </StackPanel>
+            </Grid>
           </ScrollViewer>
         </Grid>
       </TabItem>
@@ -389,7 +374,7 @@ $reader = New-Object System.Xml.XmlNodeReader $xaml
 try { $window = [Windows.Markup.XamlReader]::Load($reader) } finally { $reader.Close() }
 $ui = @{}
 foreach ($name in @('MainTabs','Connect','Discover','Scan','OpenSingle','Security','Scope','DataScope','Progress','Status','Directory','Find','Clear','Tabs','TileScroll','Tiles','Results','DeviceGrid','Detail',
-        'LoadDcs','DcShowAll','DcInfo','DcTiles','DcResults','DcDetail','DcTileScroll','ServerTab','ClientTab',
+        'LoadDcs','DcShowAll','DcInfo','DcTiles','DcTileScroll','ServerTab','ClientTab',
         'ConfigBrowse','ConfigDirectory','ConfigUseServer','ConfigUseClient','ConfigClearServer','ConfigClearClient',
         'ConfigServerOU','ConfigClientOU','ConfigColor','ConfigSelectedColor','ConfigUnselectedColor','ConfigCompany','ToolTitle','ConfigTimeout','ConfigDeviceThrottle','ConfigSave','ConfigPath')) {
     $ui[$name] = $window.FindName($name)
@@ -397,7 +382,7 @@ foreach ($name in @('MainTabs','Connect','Discover','Scan','OpenSingle','Securit
 $state = @{
     Work = $null; Domain = $null; LoadedScope = $null
     Devices = @(); Results = @(); Check = $null
-    DcReport = $null; DcKey = $null
+    DcReport = $null
 }
 $views = @{}
 [xml]$logXaml = @'
@@ -594,23 +579,17 @@ function Update-LazyDashboard {
     foreach ($tile in (Get-LazySecurityTiles -Results $state.Results)) {
         [void]$ui.Tiles.Children.Add((New-LazyTile $tile.Check $tile.Status $tile.Summary $tile.Color @{ Check = $tile.Check; Summary = $tile.Summary } {
             param($sender, $eventArgs)
-            $state.Check = $sender.Tag.Check
-            foreach ($item in $ui.Tabs.Items) {
-                if ($item.Tag -eq 'All results') { $ui.Tabs.SelectedItem = $item; break }
-            }
-            $ui.Find.Clear()
-            Update-LazyResults
             Show-LazyResultWindow $sender.Tag.Check $sender.Tag.Summary @($state.Results | Where-Object Check -eq $sender.Tag.Check)
         }))
     }
     Update-LazyResults
 }
 
-function Update-LazyDcResults {
+function Get-LazyDcResults {
+    param([string] $Key)
     $results = if ($state.DcReport) { @($state.DcReport.Results) } else { @() }
     $hosts = if ($state.DcReport) { @($state.DcReport.DomainControllers | ForEach-Object { [string]$_.HostName }) } else { @() }
-    $key = $state.DcKey
-    $ui.DcResults.ItemsSource = @($results | Where-Object {
+    @($results | Where-Object {
         $target = [string]$_.Target
         $isHost = { param($name) $target -eq $name -or $target.StartsWith("$name/", [StringComparison]::OrdinalIgnoreCase) }
         if (-not $key) { $true }
@@ -621,17 +600,13 @@ function Update-LazyDcResults {
 
 function Update-LazyDcDashboard {
     $ui.DcTiles.Children.Clear()
-    if (-not $state.DcReport) { Update-LazyDcResults; return }
+    if (-not $state.DcReport) { return }
     foreach ($tile in (Get-LazyDomainControllerTiles -DomainControllers $state.DcReport.DomainControllers -Results $state.DcReport.Results)) {
         [void]$ui.DcTiles.Children.Add((New-LazyTile $tile.Title $tile.Status $tile.Summary $tile.Color @{ Key = $tile.Key; Title = $tile.Title; Summary = $tile.Summary } {
             param($sender, $eventArgs)
-            $state.DcKey = $sender.Tag.Key
-            $ui.DcDetail.Text = 'Showing results for ' + $(if ($sender.Tag.Key -eq '*domain') { 'domain-wide checks' } else { $sender.Tag.Key })
-            Update-LazyDcResults
-            Show-LazyResultWindow $sender.Tag.Title $sender.Tag.Summary @($ui.DcResults.ItemsSource)
+            Show-LazyResultWindow $sender.Tag.Title $sender.Tag.Summary @(Get-LazyDcResults $sender.Tag.Key)
         }))
     }
-    Update-LazyDcResults
 }
 
 function Update-LazySingleDashboard {
@@ -748,10 +723,7 @@ foreach ($grid in @($ui.Results, $ui.DeviceGrid)) {
         Set-LazyBusy ($null -ne $state.Work)
     })
 }
-$ui.DcResults.Add_SelectionChanged({
-    if ($ui.DcResults.SelectedItem) { $ui.DcDetail.Text = $ui.DcResults.SelectedItem | ConvertTo-Json -Depth 20 }
-})
-$ui.DcShowAll.Add_Click({ $state.DcKey = $null; $ui.DcDetail.Text = 'Showing all results.'; Update-LazyDcResults })
+$ui.DcShowAll.Add_Click({ Show-LazyResultWindow 'Domain controller results' 'All domain controller results.' @(Get-LazyDcResults) })
 $ui.OpenSingle.Add_Click({
     $device = $ui.DeviceGrid.SelectedItem
     if (-not $device) { return }
@@ -1048,9 +1020,8 @@ $timer.Add_Tick({
             }
             'Domain controllers' {
                 $state.DcReport = $output[-1]
-                $state.DcKey = $null
                 Update-LazyDcDashboard
-                $ui.DcInfo.Text = 'Domain {0}: {1} domain controller(s), checked {2:u}. Click a tile to filter.' -f $state.DcReport.Domain, @($state.DcReport.DomainControllers).Count, [datetime]::UtcNow
+                $ui.DcInfo.Text = 'Domain {0}: {1} domain controller(s), checked {2:u}. Click a tile for details.' -f $state.DcReport.Domain, @($state.DcReport.DomainControllers).Count, [datetime]::UtcNow
                 $ui.Status.Text = "$(@($state.DcReport.Results).Count) domain controller results."
             }
             'Device status' {

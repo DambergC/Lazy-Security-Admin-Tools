@@ -168,7 +168,10 @@ $ErrorActionPreference = 'Stop'
             $source += @'
 
 try {
-    if ($ui.MainTabs.Items.Count -ne 5) { throw 'Expected five main tabs.' }
+    if ($ui.MainTabs.Items.Count -ne 4 -or
+        (($ui.MainTabs.Items | ForEach-Object Header) -join ',') -ne 'Active Directory,Server,Client,Configuration') {
+        throw 'Expected the device browser on the Active Directory tab, without a separate Devices tab.'
+    }
     if ($ui.ConfigServerOU.Text -ne $settings.ServerOU -or $OnlineTimeoutMs -ne 2300) { throw 'Saved settings were not restored to the UI.' }
     function Start-LazyPreferredDeviceLists { $script:refreshed = $true }
     $window.Show()
@@ -208,6 +211,27 @@ try {
         $views.Client.Ui.CmLogs.IsEnabled) { throw 'Actions must reflect the originating device status and available log folders.' }
     if ($views.Server.Ui.SingleTiles.Children[0].Content.Children.Count -ne 2) { throw 'Tiles must show only their title and status.' }
     function Show-LazyResultWindow { param($Title, $Detail, $Rows) $script:popup = @{ Title = $Title; Detail = $Detail; Rows = $Rows } }
+    $state.DcReport = [pscustomobject]@{
+        DomainControllers = @([pscustomobject]@{ HostName = 'dc1.example.com' })
+        Results = @(
+            [pscustomobject]@{ Target = 'dc1.example.com'; Check = 'Replication'; Status = 'Warning'; Detail = 'DC marker' }
+            [pscustomobject]@{ Target = 'example.com'; Check = 'DNS'; Status = 'OK'; Detail = 'Domain marker' }
+        )
+    }
+    Update-LazyDcDashboard
+    $ui.DcTiles.Children[0].RaiseEvent((New-Object Windows.RoutedEventArgs ([Windows.Controls.Primitives.ButtonBase]::ClickEvent)))
+    if (@($script:popup.Rows).Count -ne 1 -or $script:popup.Rows[0].Detail -ne 'DC marker') {
+        throw 'A DC tile must open only its own results in a popup.'
+    }
+    $ui.DcShowAll.RaiseEvent((New-Object Windows.RoutedEventArgs ([Windows.Controls.Primitives.ButtonBase]::ClickEvent)))
+    if (@($script:popup.Rows).Count -ne 2) { throw 'Show all DC results must open all results in a popup.' }
+    $state.Results = @([pscustomobject]@{ Target = 'pc1'; Check = 'Disk space'; Status = 'Warning'; Detail = 'Disk marker' })
+    $ui.Tabs.SelectedIndex = 0
+    Update-LazyDashboard
+    $ui.Tiles.Children[0].RaiseEvent((New-Object Windows.RoutedEventArgs ([Windows.Controls.Primitives.ButtonBase]::ClickEvent)))
+    if ($script:popup.Rows[0].Detail -ne 'Disk marker' -or $ui.Tabs.SelectedIndex -ne 0) {
+        throw 'A device tile must open its results without changing the main view.'
+    }
     $views.Server.Ui.SingleTiles.Children[1].RaiseEvent((New-Object Windows.RoutedEventArgs ([Windows.Controls.Primitives.ButtonBase]::ClickEvent)))
     if ($script:popup.Title -ne 'Server01 - Security - Defender' -or $script:popup.Detail -notmatch 'Security marker' -or $script:popup.Rows[0].Value -ne 'Review Defender') {
         throw 'Clicking a tile must open its result and data.'
