@@ -168,7 +168,7 @@ $ErrorActionPreference = 'Stop'
             $source += @'
 
 try {
-    if ($ui.MainTabs.Items.Count -ne 4 -or
+    if ($ui.MainTabs.Items.Count -ne 5 -or
         (($ui.MainTabs.Items | ForEach-Object Header) -join ',') -ne 'Active Directory,Server,Client,Configuration') {
         throw 'Expected the device browser on the Active Directory tab, without a separate Devices tab.'
     }

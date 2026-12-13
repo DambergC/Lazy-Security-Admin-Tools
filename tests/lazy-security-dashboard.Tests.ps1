@@ -175,7 +175,7 @@ $ErrorActionPreference = 'Stop'
     if ($document.DocumentElement.Title -ne 'LazySecurityAdminTool' -or $document.DocumentElement.Background -ne '#f3f5f9') { throw 'WPF window name or light theme is incorrect.' }
     if ($xaml.Value -notmatch 'CornerRadius="8"' -or $xaml.Value -notmatch 'Property="CornerRadius" Value="10"') { throw 'WPF controls must use rounded corners.' }
     $tabs = @($document.SelectNodes("//*[local-name()='TabItem']") | ForEach-Object Header)
-    if (($tabs -join ',') -ne 'Active Directory,Server,Client,Configuration') { throw 'Unexpected main tabs.' }
+    if (($tabs -join ',') -ne 'Active Directory,Server,Client,Manual updates,Configuration') { throw 'Unexpected main tabs.' }
     $adTab = $document.SelectSingleNode("//*[local-name()='TabItem' and @Header='Active Directory']")
     foreach ($name in @('LoadDcs','DcTiles','Connect','Directory','Scan','Tiles','DeviceGrid')) {
         if (-not $adTab.SelectSingleNode(".//*[@*[local-name()='Name' and .='$name']]")) { throw "$name must be on the Active Directory tab." }
