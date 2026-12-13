@@ -157,6 +157,7 @@ $ErrorActionPreference = 'Stop'
         if ($env:OS -eq 'Windows_NT') {
             # Run the real UI initialization without ShowDialog or a live AD dependency.
             Copy-Item (Join-Path $PSScriptRoot '../checks') (Join-Path $folder 'checks') -Recurse
+            Copy-Item (Join-Path $PSScriptRoot '../vendor') (Join-Path $folder 'vendor') -Recurse
             $saved = New-LazySecuritySettings
             $saved.ServerOU = $serverOU
             $saved.ClientOU = $clientOU
@@ -164,17 +165,32 @@ $ErrorActionPreference = 'Stop'
             Save-LazySecuritySettings $path $saved
             $source = Get-Content -LiteralPath $scriptPath -Raw
             $source = $source.Substring(0, $source.IndexOf('$timer.Start()'))
+            $source = $source.Replace("[void][Windows.MessageBox]::Show(`$window, `$ui.Status.Text, 'LazySecurityAdminTool', 'OK', 'Error')", 'throw $ui.Status.Text')
             $harness = Join-Path $folder 'UiSmoke.ps1'
             $source += @'
 
 try {
-    if ($ui.MainTabs.Items.Count -ne 4 -or
-        (($ui.MainTabs.Items | ForEach-Object Header) -join ',') -ne 'Active Directory,Server,Client,Configuration') {
+    if ($ui.MainTabs.Items.Count -ne 5 -or
+        (($ui.MainTabs.Items | ForEach-Object Header) -join ',') -ne 'Active Directory,Server,Client,Manual updates,Configuration') {
         throw 'Expected the device browser on the Active Directory tab, without a separate Devices tab.'
     }
     if ($ui.ConfigServerOU.Text -ne $settings.ServerOU -or $OnlineTimeoutMs -ne 2300) { throw 'Saved settings were not restored to the UI.' }
     function Start-LazyPreferredDeviceLists { $script:refreshed = $true }
     $window.Show()
+    $ui.MainTabs.SelectedIndex = 3
+    $ui.OpenUpdateManager.RaiseEvent((New-Object Windows.RoutedEventArgs ([Windows.Controls.Primitives.ButtonBase]::ClickEvent)))
+    if (-not $state.UpdateManager -or $ui.OpenUpdateManager.IsEnabled -or
+        $ui.UpdateManagerContainer.Content.Child -ne (& $state.UpdateManager { Get-WinManEmbeddedForm }) -or
+        (& $state.UpdateManager { Test-WinManEmbeddedBusy })) {
+        throw 'Manual updates must load an idle embedded form in the real WPF tab.'
+    }
+    & $state.UpdateManager { $sync.Busy = $true }
+    try {
+        $window.Close()
+        if (-not $window.IsVisible -or $ui.UpdateManagerStatus.Text -notmatch 'operation is running') {
+            throw 'The main window must remain open and explain why during a local update operation.'
+        }
+    } finally { & $state.UpdateManager { $sync.Busy = $false } }
     foreach ($role in @('Server','Client')) {
         $ui.MainTabs.SelectedItem = $ui[$role + 'Tab']
         $views[$role].Ui.SingleName.Text = $role + '01'
@@ -273,7 +289,9 @@ try {
 }
 '@
             Set-Content -LiteralPath $harness -Value $source -Encoding UTF8
-            & $harness
+            $previousLocalAppData = $env:LOCALAPPDATA
+            try { $env:LOCALAPPDATA = $folder; & $harness }
+            finally { $env:LOCALAPPDATA = $previousLocalAppData }
         }
         'LazySecurityAdminTool configuration tests passed.'
     } finally { Remove-Item -LiteralPath $folder -Recurse -Force }
