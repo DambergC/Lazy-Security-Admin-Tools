@@ -481,7 +481,7 @@ function New-LazyTile {
 }
 
 function Show-LazyResultWindow {
-    param([string] $Title, [string] $Detail, [object[]] $Rows)
+    param([string] $Title, [string] $Detail, [object[]] $Rows, [hashtable] $AppView, [string] $AppTarget, $AppResult)
     $detailWindow = New-Object Windows.Window
     $detailWindow.Title = $Title
     $detailWindow.Owner = $window
@@ -500,6 +500,47 @@ function Show-LazyResultWindow {
     $grid.AutoGenerateColumns = $true
     $grid.CanUserAddRows = $false
     $grid.ItemsSource = (ConvertTo-LazyDataTable -InputObject $Rows).DefaultView
+    if ($AppView) {
+        $actions = New-Object Windows.Controls.StackPanel
+        $actions.Orientation = 'Horizontal'
+        [Windows.Controls.DockPanel]::SetDock($actions, 'Bottom')
+        foreach ($action in @('Uninstall', 'Repair')) {
+            $button = New-Object Windows.Controls.Button
+            $button.Content = $action
+            $button.Tag = @{ View = $AppView; Target = $AppTarget; Result = $AppResult; Grid = $grid; Window = $detailWindow }
+            $button.Add_Click({
+                param($sender, $eventArgs)
+                $context = $sender.Tag
+                $selected = $context.Grid.SelectedItem
+                try {
+                    if ($state.Work) { throw 'Another operation is running.' }
+                    if (-not $context.View.Online -or $context.View.Target -ne $context.Target -or
+                        -not @($context.View.Single | Where-Object { [object]::ReferenceEquals($_, $context.Result) }).Count -or
+                        (Get-LazySelectedDevice $context.View) -ne $context.Target) {
+                        throw 'Device status has changed. Refresh status and reopen the application list.'
+                    }
+                    if (-not $selected -or -not $selected['ProductCode']) {
+                        throw 'Select an installed Windows Installer (MSI) application. Other application types are not supported.'
+                    }
+                    $action = [string]$sender.Content
+                    $name = [string]$selected['Name']
+                    if ([Windows.MessageBox]::Show($context.Window, "$action $name on $($context.Target)? This runs silently and may affect active users.", 'Confirm application action', 'YesNo', 'Warning') -ne 'Yes') { return }
+                    Start-LazyWork -Kind "Application $action" -View $context.View -Code {
+                        param($dashboardHelper, $actionHelper, $computer, $action, $product, $architecture, $name)
+                        $ErrorActionPreference = 'Stop'
+                        . $dashboardHelper
+                        . $actionHelper
+                        Invoke-LazyMsiAction -ComputerName $computer -Action $action -ProductCode $product -Architecture $architecture -Name $name
+                    } -Arguments @((Join-Path $PSScriptRoot 'checks/Get-LazySecurityDashboard.ps1'), (Join-Path $PSScriptRoot 'checks/Invoke-LazyMsiAction.ps1'), $context.Target, $action, [string]$selected['ProductCode'], [string]$selected['Architecture'], $name)
+                    $context.Window.Close()
+                } catch {
+                    [void][Windows.MessageBox]::Show($context.Window, $_.Exception.Message, 'Application action failed', 'OK', 'Error')
+                }
+            })
+            [void]$actions.Children.Add($button)
+        }
+        [void]$panel.Children.Add($actions)
+    }
     [void]$panel.Children.Add($grid)
     $detailWindow.Content = $panel
     $detailWindow.Show()
@@ -617,7 +658,11 @@ function Update-LazySingleDashboard {
         [void]$View.Ui.SingleTiles.Children.Add((New-LazyTile $result.Check $result.Status $summary (Get-LazyStatusColor $result.Status) @{ View = $View; Result = $result } {
             param($sender, $eventArgs)
             $result = $sender.Tag.Result
-            Show-LazyResultWindow "$($result.Target) - $($result.Check)" "$($result.Status): $($result.Detail)" @($result.Data)
+            if ($result.Check -eq 'Installed applications') {
+                Show-LazyResultWindow "$($result.Target) - $($result.Check)" "$($result.Status): $($result.Detail)" @($result.Data) $sender.Tag.View $result.Target $result
+            } else {
+                Show-LazyResultWindow "$($result.Target) - $($result.Check)" "$($result.Status): $($result.Detail)" @($result.Data)
+            }
         }))
     }
 }
@@ -852,12 +897,12 @@ foreach ($view in $views.Values) {
             $action = [string]$sender.Content
             try {
                 $name = Get-LazySelectedDevice $view
-                if ([Windows.MessageBox]::Show($window, "$action $name? Unsaved work may be lost.", 'Confirm remote action', 'YesNo', 'Warning') -ne 'Yes') { return }
+                if ([Windows.MessageBox]::Show($window, "Force $action on $name? Running applications will be closed and unsaved work may be lost.", 'Confirm remote action', 'YesNo', 'Warning') -ne 'Yes') { return }
                 Start-LazyWork -Kind $action -View $view -Code {
                     param($name, $action)
                     $ErrorActionPreference = 'Stop'
-                    if ($action -eq 'Restart') { Restart-Computer -ComputerName $name -ErrorAction Stop }
-                    else { Stop-Computer -ComputerName $name -ErrorAction Stop }
+                    if ($action -eq 'Restart') { Restart-Computer -ComputerName $name -Force -ErrorAction Stop }
+                    else { Stop-Computer -ComputerName $name -Force -ErrorAction Stop }
                 } -Arguments @($name, $action)
             } catch { $ui.Status.Text = "$action failed: $($_.Exception.Message)" }
         })
@@ -1036,6 +1081,12 @@ $timer.Add_Tick({
                 $ui.Status.Text = "$($work.Kind) request sent to $($work.View.Target)."
                 Reset-LazyDeviceView $work.View
             }
+            { $_ -in @('Application Uninstall', 'Application Repair') } {
+                $message = "$($work.Kind) completed on $($work.View.Target)."
+                if ($output[0].RebootRequired) { $message += ' A reboot is required.' }
+                Reset-LazyDeviceView $work.View
+                $ui.Status.Text = $message + ' Refresh status to update the application list.'
+            }
             'List logs' {
                 $view = $work.View
                 $view.LogFolder = $output[0].Folder
@@ -1060,6 +1111,7 @@ $timer.Add_Tick({
             }
         }
     } catch {
+        if ($work.Kind -in @('Application Uninstall', 'Application Repair')) { Reset-LazyDeviceView $work.View }
         if ($work.Kind -eq 'Browse containers') { $work.Node.IsExpanded = $false }
         if ($work.Kind -eq 'Preferred OU lists') {
             Set-LazyPreferredDeviceLists @(
