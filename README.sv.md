@@ -40,9 +40,13 @@ Saknade komponenter, nekad åtkomst och avstängda loggkanaler visas tydligt. To
 
 Tiles sammanfattar samma kontroller som HTML-sidan och visar den allvarligaste statusen över alla mål: `Error`, `Warning`, `Partial`, `NotConfigured`, `OK`. Klicka på en tile för målresultat och på en rad för fullständiga data. Kategoriflikar, sorterbara kolumner och sökning finns; **Overview** visar avvikelser. **Devices** visar alla enheter med onlinestatus, senaste starttid, ledigt diskutrymme, senast installerade daterade uppdatering och antal uppdateringar. Gränssnittet har ljust tema och rundade hörn. **Clear filters** återställer även tile-filtret. Insamling och AD-bläddring sker utanför UI-tråden. Vänta tills körningen är klar innan fönstret stängs.
 
+Kompakta tiles visar endast namn och status. Ett klick öppnar även detaljerna i ett separat fönster.
+
 Verktyget använder aktuell användare och **aktuell domän**. Valet i AD-trädet avgränsar enhetsinventering och enhetskontroller, **inte domänövergripande kontroller** av exempelvis konton, gMSA och AD-hälsa. Klienter, inaktiverade konton och andra operativsystem filtreras inte bort; mål utan nödvändig åtkomst eller stöd kan ge felresultat. Samma behörigheter och brandväggskrav som för hälsorapporten gäller. Verktyget ändrar inga AD- eller enhetsinställningar; insamlarens vanliga lokala loggar skrivs fortfarande.
 
 **Configuration**: klicka **Browse OUs in current domain**, expandera trädet och tilldela vald OU till **Server** eller **Client**. Domänen och containrar accepteras inte. Alla datorobjekt i OU:n och dess underträd listas utan OS-filter; välj därför lämpliga OU:er. Utan vald OU blir listan tom, och fel visas utan att sökningen utökas till hela domänen. Manuella datornamn fungerar fortfarande. AD-bläddringen för flera enheter behåller sitt eget urval.
+
+Här kan även bakgrundsfärg för vald och ovald flikknapp (`#RRGGBB`) samt ett valfritt företagsnamn i fönstrets titel sparas. Äldre inställningsfiler får standardvärden för de nya alternativen.
 
 Bakgrunden bakom tiles är lila (`#ede9fe`); statusfärgerna behålls. Färg i formatet `#RRGGBB` och timeout kan ändras i Configuration. **Save settings and refresh dropdowns** sparar båda OU-valen, färg, timeout, kryssrutan **Extended device security checks** och aktuella `HealthOptions` i `LazySecurityAdminTool.settings.xml` bredvid skriptet (PowerShell CLIXML). Mappen måste vara skrivbar. Inställningar läses och listor uppdateras vid start; fel vid inläsning eller sparande visas tydligt. Osparade ändringar används inte. Filen är lokal och git-ignorerad; lägg aldrig lösenord eller hemligheter i `HealthOptions`.
 
