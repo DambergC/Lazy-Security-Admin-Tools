@@ -175,7 +175,15 @@ $ErrorActionPreference = 'Stop'
     if ($document.DocumentElement.Title -ne 'LazySecurityAdminTool' -or $document.DocumentElement.Background -ne '#f3f5f9') { throw 'WPF window name or light theme is incorrect.' }
     if ($xaml.Value -notmatch 'CornerRadius="8"' -or $xaml.Value -notmatch 'Property="CornerRadius" Value="10"') { throw 'WPF controls must use rounded corners.' }
     $tabs = @($document.SelectNodes("//*[local-name()='TabItem']") | ForEach-Object Header)
-    foreach ($header in @('Active Directory', 'Devices', 'Server', 'Client', 'Configuration')) { if ($tabs -notcontains $header) { throw "Main tab '$header' is missing." } }
+    if (($tabs -join ',') -ne 'Active Directory,Server,Client,Configuration') { throw 'Unexpected main tabs.' }
+    $adTab = $document.SelectSingleNode("//*[local-name()='TabItem' and @Header='Active Directory']")
+    foreach ($name in @('LoadDcs','DcTiles','Connect','Directory','Scan','Tiles','DeviceGrid')) {
+        if (-not $adTab.SelectSingleNode(".//*[@*[local-name()='Name' and .='$name']]")) { throw "$name must be on the Active Directory tab." }
+    }
+    $serverOU = $document.SelectSingleNode("//*[@*[local-name()='Name' and .='ConfigServerOU']]")
+    $color = $document.SelectSingleNode("//*[@*[local-name()='Name' and .='ConfigColor']]")
+    if ($serverOU.ParentNode.ParentNode -ne $color.ParentNode.ParentNode -or
+        $color.ParentNode.GetAttribute('Grid.Column') -ne '2') { throw 'Configuration settings must use two columns.' }
     $named = @($document.SelectNodes('//*') | ForEach-Object { $_.GetAttribute('Name', 'http://schemas.microsoft.com/winfx/2006/xaml') } | Where-Object { $_ })
     $uiNames = $ast.Find({ param($node)
         $node -is [System.Management.Automation.Language.ForEachStatementAst] -and $node.Condition.Extent.Text -match "'MainTabs'"
