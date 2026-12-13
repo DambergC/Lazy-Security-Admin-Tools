@@ -117,13 +117,18 @@ function Get-DirectoryHealth {
     }
     function Invoke-Command {
         param($ComputerName, $ErrorAction, $ScriptBlock)
+        if ($ScriptBlock.ToString() -match 'function Add-CollectorError') {
+            $script:securityCalls++
+            return @{ Errors = @(); AsrRules = @() }
+        }
         if ($script:remote -is [string]) { throw $script:remote }
         $script:remote
     }
 
     $script:cimCalls = 0
+    $script:securityCalls = 0
     $offline = @(Get-LazySingleDeviceStatus -ComputerName 'pc01' -ReachabilityCommand 'Test-SingleOffline' -Now $now)
-    if ($offline.Count -ne 1 -or $offline[0].Status -ne 'Error' -or $offline[0].Detail -notmatch 'skipped' -or $script:cimCalls) { throw 'Offline devices must skip all checks.' }
+    if ($offline.Count -ne 1 -or $offline[0].Status -ne 'Error' -or $offline[0].Detail -notmatch 'skipped' -or $script:cimCalls -or $script:securityCalls) { throw 'Offline devices must skip all checks, including security collection.' }
     $rejected = $false
     try { Get-LazySingleDeviceStatus -ComputerName 'pc01;calc' -ReachabilityCommand 'Test-SingleOnline' | Out-Null } catch { $rejected = $true }
     if (-not $rejected) { throw 'Invalid names must be rejected.' }
@@ -139,6 +144,9 @@ function Get-DirectoryHealth {
         Apps = @([pscustomobject]@{ Name = 'Zeta'; Version = '1'; Publisher = 'Z'; InstallDate = '20260101'; Architecture = 'x64' }, [pscustomobject]@{ Name = 'Alpha'; Version = '2'; Publisher = 'A'; InstallDate = $null; Architecture = 'x86' })
     }
     $ok = @(Get-LazySingleDeviceStatus -ComputerName 'pc01' -ReachabilityCommand 'Test-SingleOnline' -Now $now)
+    if ($script:securityCalls -ne 1 -or @($ok | Where-Object Check -eq 'Security - Attack surface reduction').Count -ne 1) {
+        throw 'An online single-target scan must include exactly one upstream security collection.'
+    }
     $byCheck = @{}; foreach ($row in $ok) { $byCheck[$row.Check] = $row }
     foreach ($check in @('Device online check', 'OS version', 'Device model', 'Reboot time', 'Windows update', 'Installed applications')) {
         if (-not $byCheck.ContainsKey($check)) { throw "Missing check $check." }
