@@ -1,3 +1,5 @@
+. (Join-Path $PSScriptRoot 'Get-DeviceSecurityHealth.ps1')
+
 function New-LazySecuritySettings {
     @{
         Version = 1
@@ -548,4 +550,5 @@ function Get-LazySingleDeviceStatus {
         Add-SingleResult 'Installed applications' 'OK' "$($apps.Count) machine-wide application(s) from the registry uninstall keys (per-user and Store apps are not included)." $apps
     }
     $results.ToArray()
+    Get-LazyDeviceSecurityHealth -ComputerName $ComputerName
 }

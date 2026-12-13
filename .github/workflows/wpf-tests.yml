@@ -30,3 +30,19 @@ jobs:
           foreach ($file in Get-ChildItem tests/lazy-security-*.Tests.ps1) {
             & $file.FullName
           }
+      - name: Smoke-test bundled collector on Windows Server
+        shell: powershell -NoProfile -STA -File {0}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          . ./checks/Get-LazySecurityDashboard.ps1
+          . ./checks/vendor/WindowsSecurityHealth.ps1
+          $snapshot = @(& $LazySecurityCollector -LookbackDays 1 -MaxEvents 5)
+          if ($snapshot.Count -ne 1 -or $snapshot[0] -isnot [hashtable] -or
+              -not $snapshot[0].Meta.ComputerName -or -not $snapshot[0].ContainsKey('Errors')) {
+            throw 'The bundled collector did not return a valid local Windows snapshot.'
+          }
+          $results = @(ConvertTo-LazySecurityResults -ComputerName $env:COMPUTERNAME -Data $snapshot[0] -Findings @(New-Findings $snapshot[0]) -LookbackDays 1)
+          if ($results.Count -ne 16 -or @($results | Where-Object { -not $_.Check -or -not $_.Status }).Count) {
+            throw 'The local Windows snapshot did not produce the expected security tiles.'
+          }
+          'Local collector returned {0} areas and {1} explicit source error(s).' -f $results.Count, @($snapshot[0].Errors).Count

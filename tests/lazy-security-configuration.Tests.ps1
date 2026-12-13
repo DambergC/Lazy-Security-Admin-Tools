@@ -161,6 +161,7 @@ try {
     Update-LazySingleDashboard $views.Client
     Start-LazyWork -Kind 'Device status' -View $views.Server -Code {
         [pscustomobject]@{ Target = 'Server01'; Check = 'Windows update'; Status = 'OK'; Detail = 'Server marker'; Data = @() }
+        [pscustomobject]@{ Target = 'Server01'; Check = 'Security - Defender'; Status = 'Warning'; Detail = 'Security marker'; Data = @([pscustomobject]@{ Section = 'Findings'; Setting = 'Warning'; Value = 'Review Defender' }) }
     }
     $ui.MainTabs.SelectedItem = $ui.ClientTab
     $timer.Start()
@@ -173,6 +174,9 @@ try {
     if ($state.Work) { throw 'Async server status did not finish.' }
     if ($views.Server.Single[0].Detail -ne 'Server marker' -or $views.Client.Single[0].Detail -ne 'Client marker') {
         throw 'Switching tabs redirected an async completion to the wrong tab.'
+    }
+    if ($views.Server.Ui.SingleTiles.Children.Count -ne 2 -or $views.Server.Single[1].Check -ne 'Security - Defender') {
+        throw 'Security checks must render alongside existing inventory tiles in their originating tab.'
     }
     $views.Server.Ui.SingleName.Text = 'different-server'
     if ($views.Server.Single.Count -or $views.Client.Single.Count -ne 1) { throw 'Name edits must clear only their own stale results.' }

@@ -316,7 +316,7 @@ else { $OnlineTimeoutMs = [int]$settings.OnlineTimeoutMs }
           <Border Grid.Row="2" Style="{StaticResource Card}">
             <DockPanel>
               <TextBlock x:Name="ServerSingleDataTitle" DockPanel.Dock="Top" FontWeight="SemiBold" Margin="6,4" TextWrapping="Wrap"
-                         Text="Get status, then click a tile: Windows update, Reboot time, Installed applications, OS version or Device model."/>
+                         Text="Get status for inventory and security triage (Defender, ASR, firewall, application control, identity and hardening). Click a tile for observations and findings."/>
               <DataGrid x:Name="ServerSingleData" AutoGenerateColumns="True"/>
             </DockPanel>
           </Border>
@@ -368,7 +368,7 @@ else { $OnlineTimeoutMs = [int]$settings.OnlineTimeoutMs }
           <Border Grid.Row="2" Style="{StaticResource Card}">
             <DockPanel>
               <TextBlock x:Name="ClientSingleDataTitle" DockPanel.Dock="Top" FontWeight="SemiBold" Margin="6,4" TextWrapping="Wrap"
-                         Text="Get status, then click a tile: Windows update, Reboot time, Installed applications, OS version or Device model."/>
+                         Text="Get status for inventory and security triage (Defender, ASR, firewall, application control, identity and hardening). Click a tile for observations and findings."/>
               <DataGrid x:Name="ClientSingleData" AutoGenerateColumns="True"/>
             </DockPanel>
           </Border>
