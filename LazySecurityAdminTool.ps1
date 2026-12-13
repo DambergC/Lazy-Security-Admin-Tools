@@ -31,6 +31,7 @@ foreach ($key in $HealthOptions.Keys) {
     if ($key -in @('ConfigPath', 'Servers', 'DomainControllers')) { throw "HealthOptions cannot override $key." }
 }
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
+Add-Type -AssemblyName System.Windows.Forms
 . (Join-Path $PSScriptRoot 'checks/Get-LazySecurityDashboard.ps1')
 $settingsPath = Join-Path $PSScriptRoot 'LazySecurityAdminTool.settings.xml'
 try { $settings = Read-LazySecuritySettings -Path $settingsPath }
@@ -326,6 +327,45 @@ else { $OnlineTimeoutMs = [int]$settings.OnlineTimeoutMs }
           </WrapPanel>
         </Grid>
       </TabItem>
+      <TabItem x:Name="WinManTab" Header="WinMan Update">
+        <ScrollViewer Margin="0,8,0,0" VerticalScrollBarVisibility="Auto">
+          <StackPanel MaxWidth="1100" HorizontalAlignment="Left">
+            <Border Style="{StaticResource Card}" Padding="14" Margin="4">
+              <StackPanel>
+                <TextBlock Text="WinManUpdateTool1" FontSize="20" FontWeight="SemiBold"/>
+                <TextBlock Text="Portable manual Windows update manager - offline scan, download queue, install, uninstall, cleanup and 22H2 service upgrade."
+                           TextWrapping="Wrap" Foreground="#5f6b7a" Margin="0,6,0,10"/>
+                <WrapPanel>
+                  <Button x:Name="WinManOpen" Content="Open WinManUpdateTool1"/>
+                  <CheckBox x:Name="WinManNoElevate" Content="Start without elevation" VerticalAlignment="Center" Margin="12,8"/>
+                </WrapPanel>
+              </StackPanel>
+            </Border>
+            <Grid Margin="4,8">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="180"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+              <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+              <TextBlock Text="Catalog (.cab)" VerticalAlignment="Center" Margin="4"/>
+              <TextBox x:Name="WinManCatalog" Grid.Column="1" Margin="4"/>
+              <Button x:Name="WinManCatalogBrowse" Grid.Column="2" Content="Browse..." Style="{StaticResource Secondary}"/>
+              <TextBlock Text="WSUS server" Grid.Row="1" VerticalAlignment="Center" Margin="4"/>
+              <TextBox x:Name="WinManWsus" Grid.Row="1" Grid.Column="1" Margin="4"
+                       ToolTip="Optional http://server:8530[/Content] or UNC WSUS content path"/>
+              <TextBlock Text="Working folder" Grid.Row="2" VerticalAlignment="Center" Margin="4"/>
+              <TextBox x:Name="WinManWorkDir" Grid.Row="2" Grid.Column="1" Margin="4"
+                       ToolTip="Optional. Defaults to the portable WinMan vendor folder."/>
+              <Button x:Name="WinManWorkDirBrowse" Grid.Row="2" Grid.Column="2" Content="Browse..." Style="{StaticResource Secondary}"/>
+            </Grid>
+            <Border Style="{StaticResource Card}" Padding="14" Margin="4">
+              <StackPanel>
+                <TextBlock Text="Included features" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                <TextBlock TextWrapping="Wrap" Text="&#8226; Scan &amp; Install and offline catalog scanning&#10;&#8226; Download selected updates and a persistent download queue&#10;&#8226; SHA-1 verification, Microsoft CDN/WSUS fallback and forced re-download&#10;&#8226; Install .msu, .cab, .msi and .exe packages&#10;&#8226; Reboot-required handling and MSRT (KB890830) handling&#10;&#8226; Uninstall updates and servicing packages&#10;&#8226; WinSxS, Windows Update cache and downloaded-file cleanup&#10;&#8226; Windows 10 22H2 enablement package service workflow&#10;&#8226; Portable settings, audit log and install-state recording"/>
+              </StackPanel>
+            </Border>
+            <TextBlock Text="WinManUpdateTool1 is bundled locally from AfanasievAA/WinManUpdateTool1 (MIT). Its full feature set runs in a separate native WinForms window."
+                       TextWrapping="Wrap" Foreground="#5f6b7a" Margin="8,8,8,4"/>
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
       <TabItem Header="Configuration">
         <Grid Margin="0,8,0,0">
           <Grid.ColumnDefinitions><ColumnDefinition Width="320"/><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
@@ -374,7 +414,8 @@ $reader = New-Object System.Xml.XmlNodeReader $xaml
 try { $window = [Windows.Markup.XamlReader]::Load($reader) } finally { $reader.Close() }
 $ui = @{}
 foreach ($name in @('MainTabs','Connect','Discover','Scan','OpenSingle','Security','Scope','DataScope','Progress','Status','Directory','Find','Clear','Tabs','TileScroll','Tiles','Results','DeviceGrid','Detail',
-        'LoadDcs','DcShowAll','DcInfo','DcTiles','DcTileScroll','ServerTab','ClientTab',
+        'LoadDcs','DcShowAll','DcInfo','DcTiles','DcTileScroll','ServerTab','ClientTab','WinManTab',
+        'WinManOpen','WinManNoElevate','WinManCatalog','WinManCatalogBrowse','WinManWsus','WinManWorkDir','WinManWorkDirBrowse',
         'ConfigBrowse','ConfigDirectory','ConfigUseServer','ConfigUseClient','ConfigClearServer','ConfigClearClient',
         'ConfigServerOU','ConfigClientOU','ConfigColor','ConfigSelectedColor','ConfigUnselectedColor','ConfigCompany','ToolTitle','ConfigTimeout','ConfigDeviceThrottle','ConfigSave','ConfigPath')) {
     $ui[$name] = $window.FindName($name)
@@ -443,7 +484,8 @@ function Set-LazyBusy {
         $null -ne $ui.Directory.SelectedItem -and $state.LoadedScope -eq $ui.Directory.SelectedItem.Tag.DN
     $ui.OpenSingle.IsEnabled = -not $Busy -and $null -ne $ui.DeviceGrid.SelectedItem
     foreach ($control in @($ui.LoadDcs, $ui.ConfigBrowse, $ui.ConfigDirectory, $ui.ConfigUseServer, $ui.ConfigUseClient,
-            $ui.ConfigClearServer, $ui.ConfigClearClient, $ui.ConfigColor, $ui.ConfigSelectedColor, $ui.ConfigUnselectedColor, $ui.ConfigCompany, $ui.ConfigTimeout, $ui.ConfigDeviceThrottle, $ui.ConfigSave)) {
+            $ui.ConfigClearServer, $ui.ConfigClearClient, $ui.ConfigColor, $ui.ConfigSelectedColor, $ui.ConfigUnselectedColor, $ui.ConfigCompany, $ui.ConfigTimeout, $ui.ConfigDeviceThrottle, $ui.ConfigSave,
+            $ui.WinManOpen, $ui.WinManNoElevate, $ui.WinManCatalog, $ui.WinManCatalogBrowse, $ui.WinManWsus, $ui.WinManWorkDir, $ui.WinManWorkDirBrowse)) {
         $control.IsEnabled = -not $Busy
     }
     foreach ($view in $views.Values) {
@@ -787,6 +829,32 @@ $ui.LoadDcs.Add_Click({
             Invoke-LazyDomainControllerReport -ChecksPath $checks 6>$null
         } -Arguments @($helper, (Join-Path $PSScriptRoot 'checks'))
     } catch { $ui.Status.Text = "Domain controller checks failed: $($_.Exception.Message)" }
+})
+$ui.WinManCatalogBrowse.Add_Click({
+    $dialog = New-Object Microsoft.Win32.OpenFileDialog
+    $dialog.Title = 'Select wsusscn2.cab'
+    $dialog.Filter = 'Windows Update catalog (*.cab)|*.cab|All files (*.*)|*.*'
+    if ($dialog.ShowDialog() -eq $true) { $ui.WinManCatalog.Text = $dialog.FileName }
+})
+$ui.WinManWorkDirBrowse.Add_Click({
+    $dialog = New-Object System.Windows.Forms.FolderBrowserDialog
+    $dialog.Description = 'Select the WinManUpdateTool1 working folder'
+    $dialog.ShowNewFolderButton = $true
+    if ($dialog.ShowDialog() -eq 'OK') { $ui.WinManWorkDir.Text = $dialog.SelectedPath }
+})
+$ui.WinManOpen.Add_Click({
+    try {
+        Add-Type -AssemblyName System.Windows.Forms
+        $winManScript = Join-Path $PSScriptRoot 'vendor\WinManUpdateTool1\WinManUpdateTool1.ps1'
+        if (-not (Test-Path -LiteralPath $winManScript -PathType Leaf)) { throw "WinManUpdateTool1 is missing: $winManScript" }
+        $arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA', '-File', ('"{0}"' -f $winManScript))
+        if ($ui.WinManCatalog.Text.Trim()) { $arguments += '-CatalogPath', ('"{0}"' -f $ui.WinManCatalog.Text.Trim()) }
+        if ($ui.WinManWsus.Text.Trim()) { $arguments += '-WsusServer', ('"{0}"' -f $ui.WinManWsus.Text.Trim()) }
+        if ($ui.WinManWorkDir.Text.Trim()) { $arguments += '-WorkDir', ('"{0}"' -f $ui.WinManWorkDir.Text.Trim()) }
+        if ($ui.WinManNoElevate.IsChecked) { $arguments += '-NoElevate' }
+        Start-Process -FilePath 'powershell.exe' -ArgumentList $arguments -WorkingDirectory (Split-Path $winManScript -Parent) -ErrorAction Stop
+        $ui.Status.Text = 'WinManUpdateTool1 opened in a separate native window.'
+    } catch { $ui.Status.Text = "Could not open WinManUpdateTool1: $($_.Exception.Message)" }
 })
 $nameDescriptor = [ComponentModel.DependencyPropertyDescriptor]::FromProperty([Windows.Controls.ComboBox]::TextProperty, [Windows.Controls.ComboBox])
 foreach ($view in $views.Values) {
